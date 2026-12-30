@@ -229,6 +229,31 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     };
 
+    const playFallbackTone = () => {
+      try {
+        const Ctx = window.AudioContext || window.webkitAudioContext;
+        if (!Ctx) return;
+        if (!fallbackAudioCtx) fallbackAudioCtx = new Ctx();
+        if (fallbackAudioCtx.state === 'suspended' && fallbackAudioCtx.resume) {
+          fallbackAudioCtx.resume().catch(() => {});
+        }
+        const now = fallbackAudioCtx.currentTime;
+        [523.25, 659.25].forEach((freq, i) => {
+          const osc = fallbackAudioCtx.createOscillator();
+          const gain = fallbackAudioCtx.createGain();
+          osc.type = 'triangle';
+          osc.frequency.setValueAtTime(freq, now + i * 0.09);
+          gain.gain.setValueAtTime(0.0001, now + i * 0.09);
+          gain.gain.exponentialRampToValueAtTime(0.05, now + i * 0.09 + 0.02);
+          gain.gain.exponentialRampToValueAtTime(0.0001, now + i * 0.09 + 0.16);
+          osc.connect(gain);
+          gain.connect(fallbackAudioCtx.destination);
+          osc.start(now + i * 0.09);
+          osc.stop(now + i * 0.09 + 0.18);
+        });
+      } catch (_) {}
+    };
+
     const speakMascotVO = (text, force = false) => {
       if (!text || !voEnabled) return;
       const clean = String(text).replace(/\s+/g, ' ').trim();

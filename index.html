@@ -50,6 +50,66 @@
   })();
 </script>
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js" onerror="__aframeFallback()"></script>
+<script>
+  // Déplacement au joystick VR (Meta Quest) sur #rig
+  (function () {
+    if (typeof AFRAME === 'undefined' || AFRAME.components['vr-move']) return;
+    AFRAME.registerComponent('vr-move', {
+      schema: { speed: { default: 2.2 } },
+      init() {
+        this.axis = { x: 0, y: 0 };
+        this.tmpVec = new THREE.Vector3();
+        this.fwd = new THREE.Vector3();
+        this.right = new THREE.Vector3();
+        this.onAxis = (e) => {
+          const ax = e && e.detail && e.detail.axis;
+          if (!ax) return;
+          // Support both thumbstick (index 2,3) and touchpad/axis (0,1)
+          const x = Math.abs(ax[2] || 0) > 0.15 ? ax[2] : (ax[0] || 0);
+          const y = Math.abs(ax[3] || 0) > 0.15 ? ax[3] : (ax[1] || 0);
+          this.axis.x = Math.abs(x) > 0.15 ? x : 0;
+          this.axis.y = Math.abs(y) > 0.15 ? y : 0;
+        };
+        this.el.addEventListener('thumbstickmoved', this.onAxis);
+        this.el.addEventListener('axismove', this.onAxis);
+      },
+      tick(t, dt) {
+        if (!dt) return;
+        let x = this.axis.x, y = this.axis.y;
+        // Fallback: read WebXR gamepad directly if events didn't fire
+        const scene = this.el.sceneEl;
+        const xrSession = scene && scene.renderer && scene.renderer.xr && scene.renderer.xr.getSession && scene.renderer.xr.getSession();
+        if (xrSession && xrSession.inputSources) {
+          for (const src of xrSession.inputSources) {
+            if (!src || !src.gamepad) continue;
+            if (src.handedness === 'left' || xrSession.inputSources.length === 1) {
+              const axes = src.gamepad.axes || [];
+              const gx = axes[2] !== undefined ? axes[2] : (axes[0] || 0);
+              const gy = axes[3] !== undefined ? axes[3] : (axes[1] || 0);
+              if (Math.hypot(gx, gy) > 0.18) { x = gx; y = gy; }
+            }
+          }
+        }
+        if (Math.abs(x) < 0.15 && Math.abs(y) < 0.15) return;
+        const cam = scene && scene.camera;
+        if (!cam) return;
+        cam.getWorldDirection(this.fwd);
+        this.fwd.y = 0;
+        if (this.fwd.lengthSq() < 1e-6) return;
+        this.fwd.normalize();
+        this.right.crossVectors(this.fwd, new THREE.Vector3(0, 1, 0)).normalize();
+
+        const step = (this.data.speed * dt) / 1000;
+        const pos = this.el.object3D.position;
+        pos.addScaledVector(this.fwd, -y * step);
+        pos.addScaledVector(this.right, x * step);
+        pos.x = Math.max(-5.2, Math.min(5.2, pos.x));
+        pos.z = Math.max(-4.2, Math.min(3.5, pos.z));
+      }
+    });
+  })();
+</script>
+
 <script src="js/font-fix.js"></script>
 <script src="js/config.js"></script>
 <script src="js/balance-logic.js"></script>
@@ -273,7 +333,7 @@
 <div id="help"><strong>Comment jouer ?</strong> Attrape un poids sur l’étagère et dépose-le sur un plateau avec la souris ou le doigt. En VR, appuie sur la gâchette de la manette, y compris pour les boutons. Choisis Phase 1 ou Phase 2 dans le menu. Clique sur <strong>Entrer en VR</strong> pour mettre ton casque.</div>
 <a-scene shelf renderer="colorManagement:true" background="color:#e8b4e8" vr-mode-ui="enabled:true">
   <!-- caméra + manettes -->
-  <a-entity id="rig" position="0 0 0.6" wasd-controls="acceleration:20">
+  <a-entity id="rig" position="0 0 0.6" wasd-controls="acceleration:20" vr-move="speed:2.2">
     <a-entity id="cam" camera look-controls position="0 1.6 0"></a-entity>
     <a-entity laser-controls="hand:left" raycaster="objects:.grabbable,.btn;far:8" vr-grab></a-entity>
     <a-entity laser-controls="hand:right" raycaster="objects:.grabbable,.btn;far:8" vr-grab></a-entity>
