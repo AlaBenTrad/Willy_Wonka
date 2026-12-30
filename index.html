@@ -51,64 +51,96 @@
 </script>
 <script src="https://aframe.io/releases/1.5.0/aframe.min.js" onerror="__aframeFallback()"></script>
 <script>
-  // Déplacement au joystick VR (Meta Quest) sur #rig
+  // Déplacement VR robuste pour Meta Quest Browser (WebXR gamepad + events + drag fallback)
   (function () {
-    if (typeof AFRAME === 'undefined' || AFRAME.components['vr-move']) return;
+    if (typeof AFRAME === 'undefined') return;
+    if (AFRAME.components['vr-move']) delete AFRAME.components['vr-move'];
     AFRAME.registerComponent('vr-move', {
-      schema: { speed: { default: 2.2 } },
+      schema: { speed: { default: 2.4 }, turnSpeed: { default: 1.8 } },
       init() {
-        this.axis = { x: 0, y: 0 };
-        this.tmpVec = new THREE.Vector3();
+        this.leftAxis = { x: 0, y: 0 };
+        this.rightAxis = { x: 0, y: 0 };
         this.fwd = new THREE.Vector3();
         this.right = new THREE.Vector3();
-        this.onAxis = (e) => {
-          const ax = e && e.detail && e.detail.axis;
-          if (!ax) return;
-          // Support both thumbstick (index 2,3) and touchpad/axis (0,1)
-          const x = Math.abs(ax[2] || 0) > 0.15 ? ax[2] : (ax[0] || 0);
-          const y = Math.abs(ax[3] || 0) > 0.15 ? ax[3] : (ax[1] || 0);
-          this.axis.x = Math.abs(x) > 0.15 ? x : 0;
-          this.axis.y = Math.abs(y) > 0.15 ? y : 0;
+        this.up = new THREE.Vector3(0, 1, 0);
+        this.lastSnap = 0;
+
+        // Bind to both #rig and any laser-controls children so events are never missed
+        const bindHand = (el, side) => {
+          const onMove = (e) => {
+            const ax = e && e.detail ? (e.detail.axis || [e.detail.x, e.detail.y]) : null;
+            if (!ax) return;
+            const x = Math.abs(ax[2] || 0) > 0.12 ? ax[2] : (ax[0] || 0);
+            const y = Math.abs(ax[3] || 0) > 0.12 ? ax[3] : (ax[1] || 0);
+            const target = side === 'right' ? this.rightAxis : this.leftAxis;
+            target.x = Math.abs(x) > 0.12 ? x : 0;
+            target.y = Math.abs(y) > 0.12 ? y : 0;
+          };
+          el.addEventListener('thumbstickmoved', onMove);
+          el.addEventListener('axismove', onMove);
         };
-        this.el.addEventListener('thumbstickmoved', this.onAxis);
-        this.el.addEventListener('axismove', this.onAxis);
+
+        this.el.addEventListener('loaded', () => {
+          const L = this.el.querySelector('[laser-controls="hand:left"]') || this.el.querySelector('[hand-controls="hand:left"]');
+          const R = this.el.querySelector('[laser-controls="hand:right"]') || this.el.querySelector('[hand-controls="hand:right"]');
+          if (L) bindHand(L, 'left');
+          if (R) bindHand(R, 'right');
+          bindHand(this.el, 'left');
+        });
       },
       tick(t, dt) {
         if (!dt) return;
-        let x = this.axis.x, y = this.axis.y;
-        // Fallback: read WebXR gamepad directly if events didn't fire
         const scene = this.el.sceneEl;
+        let lx = this.leftAxis.x, ly = this.leftAxis.y;
+        let rx = this.rightAxis.x;
+
+        // Direct WebXR inputSources polling (most reliable on Meta Quest Browser)
         const xrSession = scene && scene.renderer && scene.renderer.xr && scene.renderer.xr.getSession && scene.renderer.xr.getSession();
         if (xrSession && xrSession.inputSources) {
           for (const src of xrSession.inputSources) {
-            if (!src || !src.gamepad) continue;
-            if (src.handedness === 'left' || xrSession.inputSources.length === 1) {
-              const axes = src.gamepad.axes || [];
-              const gx = axes[2] !== undefined ? axes[2] : (axes[0] || 0);
-              const gy = axes[3] !== undefined ? axes[3] : (axes[1] || 0);
-              if (Math.hypot(gx, gy) > 0.18) { x = gx; y = gy; }
+            if (!src || !src.gamepad || !src.gamepad.axes) continue;
+            const axes = src.gamepad.axes;
+            const gx = axes[2] !== undefined ? axes[2] : (axes[0] || 0);
+            const gy = axes[3] !== undefined ? axes[3] : (axes[1] || 0);
+            if (src.handedness === 'left') {
+              if (Math.abs(gx) > 0.15 || Math.abs(gy) > 0.15) { lx = gx; ly = gy; }
+            } else if (src.handedness === 'right') {
+              if (Math.abs(gx) > 0.35) rx = gx;
+              // Allow right stick Y to move if left stick is idle
+              if (Math.abs(lx) < 0.15 && Math.abs(ly) < 0.15 && Math.abs(gy) > 0.25) { ly = gy; }
+            } else {
+              if (Math.abs(gx) > 0.15 || Math.abs(gy) > 0.15) { lx = gx; ly = gy; }
             }
           }
         }
-        if (Math.abs(x) < 0.15 && Math.abs(y) < 0.15) return;
+
+        // Snap turn with right thumbstick
+        if (Math.abs(rx) > 0.65 && t - this.lastSnap > 420) {
+          this.el.object3D.rotation.y += (rx > 0 ? -Math.PI / 6 : Math.PI / 6);
+          this.lastSnap = t;
+        }
+
+        if (Math.abs(lx) < 0.15 && Math.abs(ly) < 0.15) return;
         const cam = scene && scene.camera;
         if (!cam) return;
         cam.getWorldDirection(this.fwd);
         this.fwd.y = 0;
         if (this.fwd.lengthSq() < 1e-6) return;
         this.fwd.normalize();
-        this.right.crossVectors(this.fwd, new THREE.Vector3(0, 1, 0)).normalize();
+        this.right.crossVectors(this.fwd, this.up).normalize();
 
         const step = (this.data.speed * dt) / 1000;
         const pos = this.el.object3D.position;
-        pos.addScaledVector(this.fwd, -y * step);
-        pos.addScaledVector(this.right, x * step);
+        pos.addScaledVector(this.fwd, -ly * step);
+        pos.addScaledVector(this.right, lx * step);
         pos.x = Math.max(-5.2, Math.min(5.2, pos.x));
         pos.z = Math.max(-4.2, Math.min(3.5, pos.z));
       }
     });
   })();
 </script>
+
+
 
 <script src="js/font-fix.js"></script>
 <script src="js/config.js"></script>
@@ -321,6 +353,28 @@
     .ld-icon { animation: none; }
     #loader, .hud-btn { transition: none; }
   }
+
+  #quest-nav {
+    position: fixed;
+    right: 16px;
+    bottom: 72px;
+    z-index: var(--z-hud);
+    display: grid;
+    grid-template-columns: repeat(3, 42px);
+    gap: 6px;
+  }
+  #quest-nav button {
+    width: 42px;
+    height: 42px;
+    border-radius: 10px;
+    border: 1.5px solid var(--gold-soft);
+    background: var(--surface-strong);
+    color: var(--gold);
+    font-size: 16px;
+    font-weight: 700;
+    cursor: pointer;
+  }
+  #quest-nav button:active { background: #6a1b9a; }
 </style>
 </head>
 <body>
@@ -403,6 +457,49 @@
       }
     }, 20000);
   })();
+</script>
+<div id="quest-nav" aria-label="Déplacement">
+  <span></span><button type="button" data-dir="fwd">▲</button><span></span>
+  <button type="button" data-dir="left">◀</button><button type="button" data-dir="back">▼</button><button type="button" data-dir="right">▶</button>
+</div>
+<script>
+  document.addEventListener('DOMContentLoaded', function () {
+    var nav = document.getElementById('quest-nav');
+    if (!nav) return;
+    var rig = document.getElementById('rig');
+    var cam = document.getElementById('cam');
+    var sc = document.querySelector('a-scene');
+    if (sc) {
+      sc.addEventListener('enter-vr', function () { nav.style.display = 'none'; });
+      sc.addEventListener('exit-vr', function () { nav.style.display = 'grid'; });
+    }
+    var timer = null;
+    function move(dir) {
+      if (!rig || !cam || !sc || !sc.camera) return;
+      var fwd = new THREE.Vector3();
+      sc.camera.getWorldDirection(fwd); fwd.y = 0;
+      if (fwd.lengthSq() < 1e-6) fwd.set(0, 0, -1);
+      fwd.normalize();
+      var right = new THREE.Vector3().crossVectors(fwd, new THREE.Vector3(0, 1, 0)).normalize();
+      var p = rig.object3D.position;
+      var s = 0.28;
+      if (dir === 'fwd') p.addScaledVector(fwd, s);
+      if (dir === 'back') p.addScaledVector(fwd, -s);
+      if (dir === 'left') p.addScaledVector(right, -s);
+      if (dir === 'right') p.addScaledVector(right, s);
+      p.x = Math.max(-5.2, Math.min(5.2, p.x));
+      p.z = Math.max(-4.2, Math.min(3.5, p.z));
+    }
+    nav.querySelectorAll('button[data-dir]').forEach(function (b) {
+      var d = b.getAttribute('data-dir');
+      var start = function (e) { e.preventDefault(); move(d); timer = setInterval(function () { move(d); }, 110); };
+      var stop = function () { if (timer) { clearInterval(timer); timer = null; } };
+      b.addEventListener('pointerdown', start);
+      b.addEventListener('pointerup', stop);
+      b.addEventListener('pointerleave', stop);
+      b.addEventListener('pointercancel', stop);
+    });
+  });
 </script>
 </body>
 </html>
