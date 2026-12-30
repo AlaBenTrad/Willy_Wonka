@@ -1,0 +1,9 @@
+Copie locale de secours d'A-Frame (facultatif).
+
+Si le navigateur n'arrive pas à charger A-Frame depuis Internet (pare-feu scolaire,
+réseau sans accès à aframe.io, hors ligne), faites ceci une fois, sur un réseau qui y a accès :
+
+1. Ouvrir https://aframe.io/releases/1.5.0/aframe.min.js et enregistrer la page sous ce nom.
+2. Placer le fichier aframe.min.js dans ce dossier (js/vendor/).
+
+La page utilisera alors cette copie automatiquement.

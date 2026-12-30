@@ -1,0 +1,348 @@
+<!DOCTYPE html>
+<html lang="fr">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width, initial-scale=1">
+<title>Willy Wonka's Chocolate &amp; Balance Factory · v3</title>
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Fredoka:wght@500;600;700&display=swap" rel="stylesheet">
+<script>
+  // Bandeau d’erreur : indique ce qui ne fonctionne pas, au lieu d’un écran figé
+  (function () {
+    var msgs = [];
+    function render() {
+      var box = document.getElementById('err-banner');
+      if (!box || !msgs.length) return;
+      document.getElementById('err-text').textContent = msgs.join(' ');
+      box.hidden = false;
+    }
+    function show(msg) {
+      if (msgs.indexOf(msg) === -1) msgs.push(msg);
+      render();
+    }
+    function hasWebGL() {
+      try {
+        var c = document.createElement('canvas');
+        return !!(c.getContext('webgl2') || c.getContext('webgl') || c.getContext('experimental-webgl'));
+      } catch (err) { return false; }
+    }
+    window.__wonkaError = show;
+    window.__aframeFallback = function () {
+      show('Info : A-Frame n’a pas pu être chargé depuis Internet. Copie locale utilisée.');
+      document.write('<script src="js/vendor/aframe.min.js"><\/script>');
+    };
+    window.addEventListener('error', function (e) {
+      if (e.target && e.target !== window && e.target.tagName === 'SCRIPT') {
+        show('Fichier non chargé : ' + e.target.src + '.');
+      } else if (e.message && /Script error/i.test(e.message)) {
+        show('Erreur dans le moteur 3D (A-Frame). Le navigateur masque le détail : ouvre la console (F12) pour le voir.');
+      } else if (e.message) {
+        show('Erreur dans le jeu : ' + e.message + (e.lineno ? ' (ligne ' + e.lineno + ')' : '') + '.');
+      }
+    }, true);
+    document.addEventListener('DOMContentLoaded', function () {
+      if (!hasWebGL()) {
+        show('Ton navigateur ne peut pas afficher la 3D (WebGL). Active l’accélération matérielle dans ses paramètres, ou essaie Chrome, Edge ou Firefox.');
+      }
+      render();
+    });
+  })();
+</script>
+<script src="https://aframe.io/releases/1.5.0/aframe.min.js" onerror="__aframeFallback()"></script>
+<script src="js/font-fix.js"></script>
+<script src="js/config.js"></script>
+<script src="js/balance-logic.js"></script>
+<script src="js/lab.js"></script>
+<script src="js/star.js"></script>
+<script src="js/phase2-logic.js"></script>
+<script src="js/challenges.js"></script>
+<script src="js/game.js"></script>
+<script src="js/phase2.js"></script>
+<script src="js/extras.js"></script>
+<script src="js/decor2.js"></script>
+<script src="js/wonka-world.js"></script>
+<script src="js/wonka-right.js"></script>
+<style>
+  :root {
+    color-scheme: dark;
+    --gold: #ffd166;
+    --gold-soft: rgba(255, 209, 102, 0.35);
+    --cream: #fff7e6;
+    --pink: #ffb3d1;
+    --surface: rgba(42, 14, 62, 0.78);
+    --surface-strong: rgba(34, 12, 50, 0.9);
+    --shadow: 0 10px 28px rgba(0, 0, 0, 0.34);
+    --radius: 16px;
+    --font-ui: "Fredoka", "Trebuchet MS", system-ui, -apple-system, sans-serif;
+    --z-scene: 1;
+    --z-hud: 10;
+    --z-loader: 30;
+    --z-banner: 40;
+  }
+
+  * { box-sizing: border-box; }
+
+  html, body {
+    margin: 0;
+    width: 100%;
+    height: 100%;
+    overflow: hidden;
+    background: #1c082b;
+    font-family: var(--font-ui);
+    font-variant-numeric: tabular-nums;
+    -webkit-font-smoothing: antialiased;
+    text-rendering: optimizeLegibility;
+  }
+
+  a-scene {
+    position: absolute;
+    inset: 0;
+    z-index: var(--z-scene);
+  }
+
+  #loader {
+    position: fixed;
+    inset: 0;
+    z-index: var(--z-loader);
+    display: flex;
+    align-items: center;
+    justify-content: center;
+    pointer-events: none;
+    background: radial-gradient(circle at 50% 42%, #4e1476, #1c082b 72%);
+    transition: opacity 0.6s ease, visibility 0.6s ease;
+  }
+  #loader.hidden {
+    opacity: 0;
+    visibility: hidden;
+  }
+  .ld-box {
+    text-align: center;
+    color: #ffe8a3;
+    font-weight: 600;
+    font-size: clamp(16px, 2.2vw, 20px);
+    line-height: 1.4;
+    padding: 24px 28px;
+  }
+  .ld-icon {
+    font-size: 54px;
+    display: inline-block;
+    animation: ld-bob 1.2s ease-in-out infinite alternate;
+  }
+  @keyframes ld-bob {
+    from { transform: translateY(0) rotate(-5deg); }
+    to { transform: translateY(-9px) rotate(5deg); }
+  }
+
+  #err-banner {
+    position: fixed;
+    top: 72px;
+    left: 50%;
+    transform: translateX(-50%);
+    z-index: var(--z-banner);
+    width: min(640px, calc(100vw - 32px));
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 12px;
+    padding: 12px 16px;
+    border-radius: 14px;
+    background: rgba(91, 15, 31, 0.94);
+    backdrop-filter: blur(10px);
+    -webkit-backdrop-filter: blur(10px);
+    color: #fff;
+    border: 1.5px solid var(--pink);
+    font-size: 14px;
+    line-height: 1.45;
+    box-shadow: var(--shadow);
+  }
+  #err-banner[hidden] { display: none; }
+  #err-banner button {
+    flex-shrink: 0;
+    cursor: pointer;
+    font: 600 13px/1 var(--font-ui);
+    padding: 7px 12px;
+    border-radius: 10px;
+    border: 1px solid rgba(255, 255, 255, 0.7);
+    background: rgba(255, 255, 255, 0.08);
+    color: #fff;
+    transition: background 0.15s ease;
+  }
+  #err-banner button:hover { background: rgba(255, 255, 255, 0.18); }
+
+  #brand {
+    position: fixed;
+    top: 16px;
+    left: 16px;
+    z-index: var(--z-hud);
+    max-width: min(340px, calc(100vw - 160px));
+    padding: 10px 16px;
+    border: 1.5px solid var(--gold-soft);
+    border-radius: var(--radius);
+    background: var(--surface);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #ffefc2;
+    font-weight: 700;
+    font-size: clamp(11.5px, 1.25vw, 14px);
+    line-height: 1.25;
+    letter-spacing: 0.04em;
+    box-shadow: var(--shadow);
+    pointer-events: none;
+  }
+  #brand small {
+    display: block;
+    margin-top: 3px;
+    color: var(--pink);
+    font-size: 10.5px;
+    font-weight: 600;
+    letter-spacing: 0.12em;
+  }
+
+  #hud-controls {
+    position: fixed;
+    top: 16px;
+    right: 16px;
+    z-index: var(--z-hud);
+    display: flex;
+    gap: 8px;
+  }
+  .hud-btn {
+    cursor: pointer;
+    padding: 9px 15px;
+    border: 1.5px solid var(--gold-soft);
+    border-radius: 14px;
+    background: var(--surface-strong);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: #ffefc2;
+    font: 600 13px/1.2 var(--font-ui);
+    letter-spacing: 0.02em;
+    box-shadow: var(--shadow);
+    transition: transform 0.12s ease, border-color 0.15s ease, background 0.15s ease;
+  }
+  .hud-btn:hover {
+    border-color: var(--gold);
+    background: rgba(78, 20, 118, 0.92);
+  }
+  .hud-btn:active { transform: scale(0.96); }
+
+  #help {
+    position: fixed;
+    left: 16px;
+    bottom: 16px;
+    z-index: var(--z-hud);
+    max-width: min(410px, calc(100vw - 160px));
+    padding: 12px 16px;
+    border: 1.5px solid var(--gold-soft);
+    border-radius: var(--radius);
+    background: var(--surface);
+    backdrop-filter: blur(12px);
+    -webkit-backdrop-filter: blur(12px);
+    color: var(--cream);
+    font-weight: 500;
+    font-size: 12.5px;
+    line-height: 1.48;
+    box-shadow: var(--shadow);
+  }
+  #help strong { color: var(--gold); font-weight: 700; }
+
+  .a-enter-vr { right: 16px !important; bottom: 16px !important; z-index: var(--z-hud) !important; }
+
+  @media (max-width: 640px) {
+    #brand { top: 10px; left: 10px; padding: 8px 12px; }
+    #brand small { font-size: 9.5px; }
+    #hud-controls { top: 10px; right: 10px; }
+    .hud-btn { padding: 8px 12px; font-size: 12px; }
+    #help { left: 10px; right: 10px; bottom: 64px; max-width: none; font-size: 12.5px; padding: 10px 13px; }
+    .a-enter-vr { right: 10px !important; bottom: 10px !important; }
+  }
+  @media (prefers-reduced-motion: reduce) {
+    .ld-icon { animation: none; }
+    #loader, .hud-btn { transition: none; }
+  }
+</style>
+</head>
+<body>
+<div id="loader"><div class="ld-box"><div class="ld-icon">🍫</div><p id="ld-text">Préparation de l’usine…</p></div></div>
+<div id="err-banner" hidden><div><b>Attention :</b> <span id="err-text"></span></div><button type="button" onclick="this.parentNode.hidden = true">Fermer</button></div>
+<div id="brand">WILLY WONKA'S CHOCOLATE &amp; BALANCE FACTORY<small>GOLDEN TICKET MATH LAB · CE2</small></div>
+<div id="hud-controls">
+  <button id="btn-mute" class="hud-btn" type="button">🔊 Musique</button>
+</div>
+<div id="help"><strong>Comment jouer ?</strong> Attrape un poids sur l’étagère et dépose-le sur un plateau avec la souris ou le doigt. En VR, appuie sur la gâchette de la manette, y compris pour les boutons. Choisis Phase 1 ou Phase 2 dans le menu. Clique sur <strong>Entrer en VR</strong> pour mettre ton casque.</div>
+<a-scene shelf renderer="colorManagement:true" background="color:#e8b4e8" vr-mode-ui="enabled:true">
+  <!-- caméra + manettes -->
+  <a-entity id="rig" position="0 0 0.6" wasd-controls="acceleration:20">
+    <a-entity id="cam" camera look-controls position="0 1.6 0"></a-entity>
+    <a-entity laser-controls="hand:left" raycaster="objects:.grabbable,.btn;far:8" vr-grab></a-entity>
+    <a-entity laser-controls="hand:right" raycaster="objects:.grabbable,.btn;far:8" vr-grab></a-entity>
+  </a-entity>
+
+  <!-- lumières -->
+  <a-entity light="type:ambient;color:#ffe4b5;intensity:0.85"></a-entity>
+  <a-entity light="type:directional;intensity:0.85" position="1 4 2"></a-entity>
+
+  <!-- salle -->
+  <a-plane id="floor" rotation="-90 0 0" width="12" height="12" position="0 0 -2" color="#8b5a3c"></a-plane>
+  <a-plane position="0 2 -5" width="12" height="4" color="#6a1b9a"></a-plane>
+  <a-plane position="-6 2 -2" rotation="0 90 0" width="12" height="4" color="#f6c177"></a-plane>
+  <a-plane position="6 2 -2" rotation="0 -90 0" width="12" height="4" color="#f6c177"></a-plane>
+  <a-cylinder position="-3.5 1.5 -4.5" radius="0.4" height="3" color="#c0763f"></a-cylinder>
+  <a-cylinder position="3.5 1.5 -4.5" radius="0.4" height="3" color="#c0763f"></a-cylinder>
+  <a-sphere position="-3.5 3.2 -4.5" radius="0.5" color="#ffd166"></a-sphere>
+  <a-sphere position="3.5 3.2 -4.5" radius="0.5" color="#9b5de5"></a-sphere>
+
+  <!-- table centrale -->
+  <a-box position="0 0.95 -1.5" width="3" height="0.1" depth="1.4" color="#5a2e18"></a-box>
+  <a-box position="-1.3 0.45 -1.5" width="0.12" height="0.9" depth="1.2" color="#6a1b9a"></a-box>
+  <a-box position="1.3 0.45 -1.5" width="0.12" height="0.9" depth="1.2" color="#6a1b9a"></a-box>
+  <!-- sacs de chocolat (décor) -->
+  <a-box position="-1.25 1.1 -2.0" width="0.25" height="0.2" depth="0.18" color="#b5651d" rotation="0 20 0"></a-box>
+  <a-box position="1.25 1.1 -2.0" width="0.25" height="0.2" depth="0.18" color="#d9a441" rotation="0 -15 0"></a-box>
+
+  <!-- balance (version compacte) -->
+  <a-cylinder position="0 1.025 -1.6" radius="0.26" height="0.05" color="#ffd166"></a-cylinder>
+  <a-cylinder position="0 1.275 -1.6" radius="0.03" height="0.5" color="#ffd166"></a-cylinder>
+  <a-entity id="beam" position="0 1.525 -1.6">
+    <a-box width="1.05" height="0.04" depth="0.04" color="#9b5de5"></a-box>
+    <a-sphere id="pivot" radius="0.05" color="#ef476f"></a-sphere>
+  </a-entity>
+  <a-entity id="pan-left" position="-0.49 1.175 -1.6">
+    <a-cylinder radius="0.22" height="0.025" color="#ffd166" material="metalness:0.55;roughness:0.25"></a-cylinder>
+    <a-cylinder position="0 0.175 0" radius="0.008" height="0.35" color="#d9a441"></a-cylinder>
+  </a-entity>
+  <a-entity id="pan-right" position="0.49 1.175 -1.6">
+    <a-cylinder radius="0.22" height="0.025" color="#ffd166" material="metalness:0.55;roughness:0.25"></a-cylinder>
+    <a-cylinder position="0 0.175 0" radius="0.008" height="0.35" color="#d9a441"></a-cylinder>
+  </a-entity>
+  <a-text id="txt-left" value="0 g" position="-0.49 1.78 -1.6" rotation="7 0 0" align="center" width="2.2" color="#ffe9a8"></a-text>
+  <a-text id="txt-right" value="0 g" position="0.49 1.78 -1.6" rotation="7 0 0" align="center" width="2.2" color="#ffe9a8"></a-text>
+</a-scene>
+<script>
+  (function () {
+    var loader = document.getElementById('loader');
+    var txt = document.getElementById('ld-text');
+    function hideLoader() {
+      if (!loader) return;
+      loader.classList.add('hidden');
+      var el = loader; loader = null;
+      setTimeout(function () { el.remove(); }, 650);
+    }
+    if (typeof AFRAME === 'undefined') {
+      hideLoader();
+      window.__wonkaError('Le moteur 3D (A-Frame) n’a pas pu se charger. Vérifie la connexion internet, ou place aframe.min.js dans js/vendor/ (voir README).');
+      return;
+    }
+    var sc = document.querySelector('a-scene');
+    if (sc.hasLoaded) hideLoader(); else sc.addEventListener('loaded', hideLoader);
+    setTimeout(function () {
+      if (loader) {
+        txt.textContent = 'Ça prend du temps…';
+        window.__wonkaError('Le chargement est lent. Vérifie la connexion internet, puis recharge la page.');
+      }
+    }, 20000);
+  })();
+</script>
+</body>
+</html>
