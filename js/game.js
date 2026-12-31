@@ -431,8 +431,15 @@ window.addEventListener('DOMContentLoaded', () => {
     let vrTouchHighlight = null;
     const vrLastTouchedByHand = new Map();
 
+    function getHandAttrStr(hand) {
+      if (!hand || !hand.getAttribute) return '';
+      const v = hand.getAttribute('laser-controls');
+      if (typeof v === 'string') return v;
+      if (v && typeof v === 'object') return String(v.hand || v.model || '');
+      return '';
+    }
     function getHandHandedness(hand) {
-      const attr = (hand && hand.getAttribute && hand.getAttribute('laser-controls')) || '';
+      const attr = getHandAttrStr(hand);
       if (attr.includes('hand:left')) return 'left';
       if (attr.includes('hand:right')) return 'right';
       return null;
@@ -517,6 +524,19 @@ window.addEventListener('DOMContentLoaded', () => {
       return best;
     }
 
+    function findNearestGrabbableToRay(hand, maxDist = 8) {
+      const rcComp = hand && hand.components && hand.components.raycaster;
+      if (!rcComp || !rcComp.intersections || !rcComp.intersections.length) return null;
+      for (let i = 0; i < rcComp.intersections.length; i++) {
+        const hit = rcComp.intersections[i];
+        if (hit.distance > maxDist) continue;
+        let el = hit.object && hit.object.el;
+        while (el && !(el.classList && el.classList.contains('grabbable'))) el = el.parentElement;
+        if (el && isActuallyVisible(el.object3D)) return el;
+      }
+      return null;
+    }
+
     function findRayButton(hand) {
       const rcComp = hand && hand.components && hand.components.raycaster;
       if (rcComp && rcComp.intersections && rcComp.intersections.length) {
@@ -551,8 +571,8 @@ window.addEventListener('DOMContentLoaded', () => {
         triggerBtn(rayBtn);
         return true;
       }
-      // 2. Only grab an element if the VR hand/controller is actually inside/touching it
-      const target = findTouchedGrabbable(hand, 0.24);
+      // 2. Touch first, then raycast fallback so distant weights can still be grabbed
+      const target = findTouchedGrabbable(hand, 0.32) || findNearestGrabbableToRay(hand, 8);
       if (!target) return false;
       const picked = sys.pick(target);
       if (!picked) return false;
@@ -588,7 +608,7 @@ window.addEventListener('DOMContentLoaded', () => {
       const hands = [...sc.querySelectorAll('[laser-controls]')];
       if (!hands.length) return null;
       if (inputSource && inputSource.handedness) {
-        const match = hands.find((h) => (h.getAttribute('laser-controls') || '').includes('hand:' + inputSource.handedness));
+        const match = hands.find((h) => getHandAttrStr(h).includes(inputSource.handedness));
         if (match) return match;
       }
       return hands[1] || hands[0];

@@ -183,7 +183,7 @@ AFRAME.registerSystem('lab', {
         this.onLost(el);
       } else {
         // 4 bis. Phase 1 : la portion tombe et disparaît
-        el.parentNode.removeChild(el);
+        if (el && el.parentNode) el.parentNode.removeChild(el);
       }
     }
     this.update();
