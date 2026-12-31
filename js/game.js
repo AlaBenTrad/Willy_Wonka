@@ -422,6 +422,46 @@ window.addEventListener('DOMContentLoaded', () => {
       }
     });
 
+
+    // --- WebXR VR Controller Button Fix (mirrors desktop pointerdown behavior) ---
+    function fireVrButtonClick(ctrl) {
+      const rcComp = ctrl.components && ctrl.components.raycaster;
+      if (!rcComp) return;
+      const hits = rcComp.intersections || [];
+      for (let i = 0; i < hits.length; i++) {
+        let el = hits[i].object && hits[i].object.el;
+        while (el && !(el.classList && el.classList.contains('btn'))) {
+          el = el.parentElement;
+        }
+        if (el && isActuallyVisible(el.object3D)) {
+          triggerBtn(el);
+          return;
+        }
+      }
+    }
+
+    function bindVrControllers() {
+      sc.querySelectorAll('[laser-controls]').forEach((ctrl) => {
+        if (ctrl.__vrBtnBound) return;
+        ctrl.__vrBtnBound = true;
+        ctrl.addEventListener('triggerdown', () => fireVrButtonClick(ctrl));
+        ctrl.addEventListener('raycaster-intersection', () => {
+          if (ctrl.components && ctrl.components.raycaster) {
+            ctrl.components.raycaster.refreshObjects();
+          }
+        });
+      });
+    }
+    bindVrControllers();
+    sc.addEventListener('enter-vr', () => {
+      bindVrControllers();
+      sc.querySelectorAll('[laser-controls]').forEach((ctrl) => {
+        if (ctrl.components && ctrl.components.raycaster) {
+          ctrl.components.raycaster.refreshObjects();
+        }
+      });
+    });
+
     const pick = sys.pick.bind(sys), drop = sys.drop.bind(sys);
     sys.pick = (el) => { Snd.fx('grab'); sc.emit('weight-grabbed'); return pick(el); };
     sys.drop = (el) => { Snd.fx('drop'); drop(el); sc.emit('weight-dropped', { el }); };
