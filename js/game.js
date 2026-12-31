@@ -70,6 +70,7 @@ window.addEventListener('DOMContentLoaded', () => {
       this.on = !this.on;
       Music.setMuted(!this.on);
       if (this.g) this.g.gain.value = this.on ? 1 : 0;
+      if (!this.on && typeof VO !== 'undefined') VO.stop();
       const btn = document.getElementById('btn-mute');
       if (btn) btn.textContent = this.on ? '🔊 Musique' : '🔇 Muet';
     }
@@ -95,6 +96,47 @@ window.addEventListener('DOMContentLoaded', () => {
     setMuted(m) { if (this.a) this.a.muted = m; }
   };
   Music.init();
+
+  // ---- Voix-off MP3 (audio/vo/*.mp3) avec baisse automatique de la musique ----
+  const VO = {
+    a: new Audio(),
+    baseVolume: 0.35,
+    duckVolume: 0.12,
+    files: {
+      'welcome':      'audio/vo/welcome.mp3',
+      'menu':         'audio/vo/menu.mp3',
+      'intro-0':      'audio/vo/intro-0.mp3',
+      'intro-1':      'audio/vo/intro-1.mp3',
+      'p1-m0-start':  'audio/vo/p1-m0-start.mp3',
+      'p1-m1-start':  'audio/vo/p1-m1-start.mp3',
+      'p1-m2-start':  'audio/vo/p1-m2-start.mp3',
+      'p1-m3-start':  'audio/vo/p1-m3-start.mp3',
+      'p1-ok':        'audio/vo/p1-ok.mp3',
+      'p1-bad':       'audio/vo/p1-bad.mp3',
+      'p1-finish':    'audio/vo/p1-finish.mp3'
+    },
+    init() {
+      const restore = () => { if (Music.a) Music.a.volume = this.baseVolume; };
+      this.a.addEventListener('ended', restore);
+      this.a.addEventListener('error', restore);
+    },
+    play(key) {
+      if (!Snd.on || !key || !this.files[key]) return;
+      const restore = () => { if (Music.a) Music.a.volume = this.baseVolume; };
+      this.a.pause();
+      this.a.currentTime = 0;
+      this.a.src = this.files[key];
+      if (Music.a) Music.a.volume = this.duckVolume;
+      const p = this.a.play();
+      if (p && p.catch) p.catch(restore);
+    },
+    stop() {
+      this.a.pause();
+      this.a.currentTime = 0;
+      if (Music.a) Music.a.volume = this.baseVolume;
+    }
+  };
+  VO.init();
 
   const muteBtn = document.getElementById('btn-mute');
   if (muteBtn) muteBtn.addEventListener('click', () => { Snd.start(); Snd.toggle(); });
@@ -271,9 +313,10 @@ window.addEventListener('DOMContentLoaded', () => {
       t.setAttribute('animation__guide', 'property:scale;from:1 1 1;to:1.35 1.35 1.35;dir:alternate;loop:true;dur:650;easing:easeInOutSine'));
   };
 
-  const sayVO = (text) => {
+  const sayVO = (text, key) => {
     if (!text) return;
-    sc.emit('choco-say', { text, voiceOver: true });
+    if (key && typeof VO !== 'undefined') VO.play(key);
+    sc.emit('choco-say', { text, voiceOver: true, voKey: key || null });
   };
   // ---- Phase 1 : déroulé des 4 missions ----
   function start(i) {
@@ -301,7 +344,7 @@ window.addEventListener('DOMContentLoaded', () => {
     show(B.B, true, c.answers ? 'Droite' : 'Recommencer');
     show(B.C, false);
     show(B.M, true, 'Menu');
-    sayVO(`${c.title} ! ${c.goal || c.story}`);
+    sayVO(`${c.title} ! ${c.goal || c.story}`, `p1-m${i}-start`);
   }
 
   function answer(a) {
@@ -322,9 +365,9 @@ window.addEventListener('DOMContentLoaded', () => {
       setGuide(null);
       show(B.A, false); show(B.B, false);
       show(B.C, true, G.i < CH.length - 1 ? 'Continuer' : 'Mon résultat');
-      sayVO(`Bravo ! ${r.msg}`);
+      sayVO(`Bravo ! ${r.msg}`, 'p1-ok');
     } else {
-      sayVO(hint ? `${r.msg} Indice : ${hint}` : r.msg);
+      sayVO(hint ? `${r.msg} Indice : ${hint}` : r.msg, 'p1-bad');
     }
   }
 
@@ -341,7 +384,7 @@ window.addEventListener('DOMContentLoaded', () => {
       'Rejouer', () => { G.done = []; start(0); },
       'Menu', () => menu()
     );
-    sayVO(`Golden Ticket débloqué ! Tu as réussi ${n} missions sur ${CH.length} !`);
+    sayVO(`Golden Ticket débloqué ! Tu as réussi ${n} missions sur ${CH.length} !`, 'p1-finish');
   };
 
   // Un seul clic par bouton toutes les 180 ms (évite les doubles clics)
@@ -378,7 +421,7 @@ window.addEventListener('DOMContentLoaded', () => {
   const step = (k) => {
     if (k < intro.length) {
       panel(...intro[k], () => step(k + 1));
-      sayVO(`${intro[k][0]} ${intro[k][1]}`);
+      sayVO(`${intro[k][0]} ${intro[k][1]}`, `intro-${k}`);
     } else {
       start(0);
     }
@@ -398,7 +441,7 @@ window.addEventListener('DOMContentLoaded', () => {
       'Phase 1', () => step(0),
       'Phase 2', () => { if (phase2Hooks.start) phase2Hooks.start(); }
     );
-    sayVO('Choisis ta mission : Phase 1 les balances, ou Phase 2 la commande de Charlie.');
+    sayVO('Choisis ta mission : Phase 1 les balances, ou Phase 2 la commande de Charlie.', 'menu');
   }
 
   // Pont vers phase2.js : affichage, boutons, mode et nettoyage
@@ -734,6 +777,6 @@ window.addEventListener('DOMContentLoaded', () => {
     setMode(1);
 
     panel('Wonka Balance Factory', 'Aide Choco à préparer les pesées de Willy Wonka et décroche ton Golden Ticket !', 'Jouer !', () => { Snd.start(); menu(); });
-    sayVO('Bienvenue dans Wonka Balance Factory ! Aide Choco à préparer les pesées et décroche ton Golden Ticket !');
+    sayVO('Bienvenue dans Wonka Balance Factory ! Aide Choco à préparer les pesées et décroche ton Golden Ticket !', 'welcome');
   });
 });

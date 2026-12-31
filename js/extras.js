@@ -338,6 +338,7 @@ window.addEventListener('DOMContentLoaded', () => {
     };
 
     sc.addEventListener('choco-say', (e) => {
+    if (e.detail && e.detail.voKey) return;
       const detail = (e && e.detail) || {};
       const t = detail.text;
       say(t);
