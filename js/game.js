@@ -131,15 +131,19 @@ window.addEventListener('DOMContentLoaded', () => {
     E('a-entity', { light: 'type:point;color:#ffe29a;intensity:0.95;distance:12', position: '0 3.5 -1.5' });
     E('a-entity', { light: 'type:point;color:#c77dff;intensity:0.45;distance:8', position: '-4 2.5 -3' });
 
-    // Anneaux dorés des plateaux (le plateau cible les fait pulser)
-    ['left', 'right'].forEach((s) => E('a-torus', { position: '0 0.015 0', rotation: '90 0 0', radius: 0.22, 'radius-tubular': 0.015, color: '#ffd166' }, document.getElementById('pan-' + s)));
+    // Anneaux dorés des plateaux + lueur douce de mise en valeur de la balance
+    ['left', 'right'].forEach((s) => {
+      const pan = document.getElementById('pan-' + s);
+      E('a-torus', { position: '0 0.015 0', rotation: '90 0 0', radius: 0.22, 'radius-tubular': 0.015, color: '#ffd166' }, pan);
+      E('a-ring', { position: '0 0.008 0', rotation: '-90 0 0', 'radius-inner': 0.23, 'radius-outer': 0.30, color: '#ffd166', opacity: 0.28, material: 'transparent:true;side:double' }, pan);
+    });
     T('WONKA WEIGHTS · LA RECETTE', { position: '0 1.012 -0.88', rotation: '-90 0 0', width: 2.3, color: '#ffd166' });
   }
 
   // ---- Tableau des missions (partagé par les deux phases) ----
   const G = { i: 0, done: [] };
   let sys;
-  const board = E('a-entity', { position: '0 3.05 -3.2', rotation: '15 0 0', animation__p: 'property:scale;from:1 1 1;to:1.05 1.05 1;dur:180;dir:alternate;loop:2;startEvents:pulse' });
+  const board = E('a-entity', { position: '0 2.68 -2.85', rotation: '12 0 0', animation__p: 'property:scale;from:1 1 1;to:1.05 1.05 1;dur:180;dir:alternate;loop:2;startEvents:pulse' });
   E('a-box', { width: 5.2, height: 2.15, depth: 0.1, color: '#ffd166' }, board);
   E('a-box', { width: 4.98, height: 1.93, depth: 0.1, position: '0 0 0.02', color: '#2b0d3d' }, board);
   const bTitle = T('', { position: '0 0.74 0.1', width: 3.6, 'wrap-count': 36, color: '#ffd166' }, board);
@@ -176,9 +180,10 @@ window.addEventListener('DOMContentLoaded', () => {
     return b;
   };
   const B = {
-    A: mk('Vérifier', -1.35, 1.38, -2.7, '#ffd166', 1.05),
-    B: mk('Recommencer', 0, 1.38, -2.7, '#c77dff', 1.05),
-    C: mk('Suivant', 1.35, 1.38, -2.7, '#06d6a0', 1.05)
+    A: mk('Vérifier', -1.55, 1.48, -2.55, '#ffd166', 1.02),
+    B: mk('Recommencer', -0.42, 1.48, -2.55, '#c77dff', 1.05),
+    C: mk('Suivant', 0.72, 1.48, -2.55, '#06d6a0', 0.98),
+    M: mk('Menu', 1.78, 1.48, -2.55, '#ff9ec4', 0.85)
   };
   const show = (b, on, label) => {
     const state = Boolean(on);
@@ -295,6 +300,7 @@ window.addEventListener('DOMContentLoaded', () => {
     show(B.A, true, c.answers ? 'Gauche' : 'Vérifier');
     show(B.B, true, c.answers ? 'Droite' : 'Recommencer');
     show(B.C, false);
+    show(B.M, true, 'Menu');
     sayVO(`${c.title} ! ${c.goal || c.story}`);
   }
 
@@ -326,7 +332,7 @@ window.addEventListener('DOMContentLoaded', () => {
     sc.emit('finished');
     setGuide(null);
     board.setAttribute('visible', false); board.object3D.visible = false;
-    [B.A, B.B, B.C].forEach((b) => show(b, false));
+    [B.A, B.B, B.C, B.M].forEach((b) => show(b, false));
     clear();
     const n = G.done.filter(Boolean).length;
     panel(
@@ -354,7 +360,8 @@ window.addEventListener('DOMContentLoaded', () => {
   const phase1Act = {
     A: () => answer(CH[G.i].answers ? 'left' : null),
     B: () => (CH[G.i].answers ? answer('right') : start(G.i)),
-    C: () => (G.i < CH.length - 1 ? start(G.i + 1) : finish())
+    C: () => (G.i < CH.length - 1 ? start(G.i + 1) : finish()),
+    M: () => menu()
   };
   Object.keys(B).forEach((k) => B[k].addEventListener('click', () => (override ? override(k) : phase1Act[k]())));
   P.btn.addEventListener('click', () => { if (P.fn) P.fn(); });
@@ -383,7 +390,7 @@ window.addEventListener('DOMContentLoaded', () => {
     override = null;
     clear();
     board.setAttribute('visible', false); board.object3D.visible = false;
-    [B.A, B.B, B.C].forEach((b) => show(b, false));
+    [B.A, B.B, B.C, B.M].forEach((b) => show(b, false));
     setMode(1);
     panel(
       'Choisis ta mission',
@@ -717,7 +724,7 @@ window.addEventListener('DOMContentLoaded', () => {
 
     decor();
     board.setAttribute('visible', false); board.object3D.visible = false;
-    [B.A, B.B, B.C].forEach((b) => show(b, false));
+    [B.A, B.B, B.C, B.M].forEach((b) => show(b, false));
 
     // Les étagères de la phase 1 n'existent que dans la phase 1
     sc.querySelectorAll('[weight]').forEach((w) => {
