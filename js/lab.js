@@ -219,23 +219,8 @@ AFRAME.registerSystem('lab', {
 // Manettes VR : la gâchette attrape / relâche, et presse les boutons 3D
 AFRAME.registerComponent('vr-grab', {
   init() {
-    const sys = this.el.sceneEl.systems.lab; this.w = null;
-    const down = () => {
-      // Phase 2 : une pression prend la portion, une autre la pose (pas besoin de maintenir la gâchette)
-      if (sys.tapToPlace && this.w) { sys.drop(this.w); this.w = null; return; }
-      const rcComp = this.el.components && this.el.components.raycaster;
-      if (rcComp && typeof rcComp.refreshObjects === 'function') rcComp.refreshObjects();
-      let hit = rcComp && rcComp.intersectedEls && rcComp.intersectedEls[0];
-      if (!hit && sys && sys.refreshRaycasters) sys.refreshRaycasters();
-      if (!hit) return;
-      // Bouton 3D : la gâchette le presse (sans cela, rien ne répond en VR)
-      const btn = hit.closest && hit.closest('.btn');
-      if (btn) { sys.el.emit('vr-press', { el: btn }); return; }
-      if (!this.w) this.w = sys.grabVR(this.el, hit);
-    };
-    const up = () => { if (!sys.tapToPlace && this.w) { sys.drop(this.w); this.w = null; } };
-    ['triggerdown', 'gripdown'].forEach((n) => this.el.addEventListener(n, down));
-    ['triggerup', 'gripup'].forEach((n) => this.el.addEventListener(n, up));
+    // Handled directly by touch-and-hold controller logic in game.js to avoid VR errors
+    this.w = null;
   }
 });
 

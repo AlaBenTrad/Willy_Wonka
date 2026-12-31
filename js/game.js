@@ -425,267 +425,252 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
 
-    // --- Direct Joystick / Pointer VR Interaction + Free Placement ---
-    let vrHoverBtn = null;
-    let vrHoverGrab = null;
-    let vrHoverPoint = null;
-    let vrHeldWeight = null;
-    let vrHeldCtrl = null;
-    let vrDropMarker = null;
+    // --- Direct VR Touch-and-Hold Grab/Release + Button Click + Haptics ---
+    let vrHeldEl = null;
+    let vrHeldHand = null;
+    let vrTouchHighlight = null;
+    const vrLastTouchedByHand = new Map();
 
-    function ensureVrDropMarker() {
-      if (vrDropMarker) return vrDropMarker;
-      vrDropMarker = E('a-ring', {
-        radius: 0.09,
-        'radius-inner': 0.055,
-        rotation: '-90 0 0',
-        color: '#06d6a0',
-        position: '0 1.19 -1.6',
-        visible: false
-      });
-      return vrDropMarker;
+    function getHandHandedness(hand) {
+      const attr = (hand && hand.getAttribute && hand.getAttribute('laser-controls')) || '';
+      if (attr.includes('hand:left')) return 'left';
+      if (attr.includes('hand:right')) return 'right';
+      return null;
     }
 
-    function getControllerRay(ctrl) {
-      const rcComp = ctrl && ctrl.components && ctrl.components.raycaster;
-      if (rcComp && rcComp.raycaster && rcComp.raycaster.ray) {
-        return rcComp.raycaster.ray.clone();
-      }
-      if (!ctrl || !ctrl.object3D) return null;
-      const origin = new THREE.Vector3();
-      const dir = new THREE.Vector3(0, 0, -1);
-      ctrl.object3D.getWorldPosition(origin);
-      ctrl.object3D.getWorldQuaternion(new THREE.Quaternion());
-      dir.applyQuaternion(ctrl.object3D.getWorldQuaternion(new THREE.Quaternion())).normalize();
-      return new THREE.Ray(origin, dir);
-    }
-
-    function computeControllerAim(ctrl) {
-      const ray = getControllerRay(ctrl);
-      let btn = null;
-      let grab = null;
-      let point = null;
-
-      if (ray) {
-        // Check visible buttons first using Three.js raycast
-        const btnObjs = [...sc.querySelectorAll('.btn')]
-          .filter((x) => isActuallyVisible(x.object3D))
-          .map((x) => x.object3D);
-        const btnHits = ray.intersectObjects ? null : null;
-        const tmpRc = new THREE.Raycaster(ray.origin, ray.direction, 0, 12);
-        const bHits = tmpRc.intersectObjects(btnObjs, true);
-        for (const h of bHits) {
-          let el = h.object && h.object.el;
-          while (el && !(el.classList && el.classList.contains('btn'))) el = el.parentElement;
-          if (el && isActuallyVisible(el.object3D)) { btn = el; break; }
-        }
-
-        // Check grabbable weights if not pointing directly at a button (ray hit + forgiving proximity)
-        if (!btn) {
-          const grabObjs = [...sc.querySelectorAll('.grabbable')]
-            .filter((x) => isActuallyVisible(x.object3D))
-            .map((x) => x.object3D);
-          const gHits = tmpRc.intersectObjects(grabObjs, true);
-          for (const h of gHits) {
-            let el = h.object && h.object.el;
-            while (el && !(el.classList && el.classList.contains('grabbable'))) el = el.parentElement;
-            if (el && isActuallyVisible(el.object3D)) { grab = el; break; }
-          }
-          if (!grab) {
-            grab = findNearestGrabbableToRay(ray, 0.36);
-          }
-        }
-
-        // Project onto horizontal placement plane (y = 1.18m near pans/shelf)
-        const placePlane = new THREE.Plane(new THREE.Vector3(0, 1, 0), -1.18);
-        const pt = new THREE.Vector3();
-        if (ray.intersectPlane(placePlane, pt)) {
-          pt.x = Math.max(-3.2, Math.min(3.2, pt.x));
-          pt.z = Math.max(-2.8, Math.min(0.4, pt.z));
-          point = pt;
-        }
-      }
-
-      vrHoverBtn = btn;
-      vrHoverGrab = grab;
-      vrHoverPoint = point;
-
-      const marker = ensureVrDropMarker();
-      if (vrHeldWeight && point) {
-        marker.setAttribute('visible', true);
-        marker.object3D.visible = true;
-        marker.object3D.position.set(point.x, 1.185, point.z);
-      } else {
-        marker.setAttribute('visible', false);
-        marker.object3D.visible = false;
-      }
-      return { btn, grab, point };
-    }
-
-    function startVrGrab(ctrl, grabEl) {
-      if (!sys || !grabEl || vrHeldWeight) return false;
-      const picked = sys.pick(grabEl);
-      if (!picked) return false;
-      vrHeldWeight = picked;
-      vrHeldCtrl = ctrl;
-      sys.held = picked;
-      if (ctrl && ctrl.object3D) {
-        ctrl.object3D.attach(picked.object3D);
-        picked.object3D.position.set(0, -0.04, -0.22);
-      }
-      return true;
-    }
-
-    function finishVrDrop(ctrl) {
-      if (!sys || !vrHeldWeight) return false;
-      const w = vrHeldWeight;
-      const aim = computeControllerAim(ctrl || vrHeldCtrl);
-      sys.el.object3D.attach(w.object3D);
-      if (aim && aim.point) {
-        w.object3D.position.set(aim.point.x, 1.185, aim.point.z);
-      }
-      vrHeldWeight = null;
-      vrHeldCtrl = null;
-      sys.held = null;
-      sys.drop(w);
-      const marker = ensureVrDropMarker();
-      marker.setAttribute('visible', false);
-      marker.object3D.visible = false;
-      return true;
-    }
-
-    function handleVrClickAction(ctrl) {
-      const aim = computeControllerAim(ctrl);
-      if (aim.btn) {
-        triggerBtn(aim.btn);
-        return true;
-      }
-      if (vrHeldWeight) {
-        return finishVrDrop(ctrl);
-      }
-      if (aim.grab) {
-        return startVrGrab(ctrl, aim.grab);
-      }
-      return false;
-    }
-
-    function bindVrControllers() {
-      sc.querySelectorAll('[laser-controls]').forEach((ctrl) => {
-        if (ctrl.__vrDirectBound) return;
-        ctrl.__vrDirectBound = true;
-
-        const onPress = () => { handleVrClickAction(ctrl); };
-        const onRelease = () => {
-          if (vrHeldWeight && (!sys || !sys.tapToPlace)) finishVrDrop(ctrl);
-        };
-
-        ctrl.addEventListener('triggerdown', onPress);
-        ctrl.addEventListener('gripdown', () => {
-          const aim = computeControllerAim(ctrl);
-          if (aim.grab && !vrHeldWeight) startVrGrab(ctrl, aim.grab);
-        });
-        ctrl.addEventListener('gripup', onRelease);
-        ctrl.addEventListener('thumbstickdown', onPress);
-
-        // Gamepad / joystick button press events exposed by A-Frame controllers
-        ctrl.addEventListener('buttondown', (e) => {
-          const btnId = e && e.detail ? e.detail.id : -1;
-          if (btnId === 0 || btnId === 1 || btnId === 3 || btnId === 4 || btnId === 5) {
-            onPress();
-          }
-        });
-        ctrl.addEventListener('buttonup', (e) => {
-          const btnId = e && e.detail ? e.detail.id : -1;
-          if (btnId === 1 && vrHeldWeight && (!sys || !sys.tapToPlace)) {
-            onRelease();
-          }
-        });
-      });
-    }
-
-    function bindXrSessionDirect() {
-      const xr = sc.renderer && sc.renderer.xr;
-      const session = xr && xr.getSession && xr.getSession();
-      if (!session || session.__wonkaDirectSessionBound) return;
-      session.__wonkaDirectSessionBound = true;
-
-      const pickCtrlForSource = (inputSource) => {
-        const ctrls = [...sc.querySelectorAll('[laser-controls]')];
-        if (!ctrls.length) return null;
-        if (inputSource && inputSource.handedness) {
-          const match = ctrls.find((c) => (c.getAttribute('laser-controls') || '').includes('hand:' + inputSource.handedness));
-          if (match) return match;
-        }
-        return ctrls[1] || ctrls[0];
-      };
-
-      session.addEventListener('selectstart', (ev) => {
-        const ctrl = pickCtrlForSource(ev.inputSource);
-        if (ctrl) handleVrClickAction(ctrl);
-      });
-
-      session.addEventListener('squeezestart', (ev) => {
-        const ctrl = pickCtrlForSource(ev.inputSource);
-        if (!ctrl) return;
-        const aim = computeControllerAim(ctrl);
-        if (aim.grab && !vrHeldWeight) startVrGrab(ctrl, aim.grab);
-        else if (vrHeldWeight) finishVrDrop(ctrl);
-      });
-
-      session.addEventListener('squeezeend', (ev) => {
-        const ctrl = pickCtrlForSource(ev.inputSource);
-        if (vrHeldWeight && (!sys || !sys.tapToPlace)) finishVrDrop(ctrl);
-      });
-    }
-
-    // Continuous VR frame loop so joystick/thumbstick clicks and live placement marker stay responsive
-    let prevJoyButtons = new Map();
-    const vrLoop = () => {
-      if (sc.is('vr-mode')) {
-        const ctrls = [...sc.querySelectorAll('[laser-controls]')];
-        const activeCtrl = vrHeldCtrl || ctrls.find((c) => (c.getAttribute('laser-controls') || '').includes('hand:right')) || ctrls[0];
-        if (activeCtrl) computeControllerAim(activeCtrl);
-
+    function pulseVrHaptics(hand, intensity = 0.25, durationMs = 35) {
+      try {
         const xr = sc.renderer && sc.renderer.xr;
         const session = xr && xr.getSession && xr.getSession();
-        if (session && session.inputSources) {
-          for (const src of session.inputSources) {
-            if (!src || !src.gamepad || !src.gamepad.buttons) continue;
-            const key = src.handedness || 'default';
-            const prev = prevJoyButtons.get(key) || [];
-            const ctrl = pickCtrlForSourceFromList(ctrls, src);
-            src.gamepad.buttons.forEach((b, idx) => {
-              const pressed = !!(b && b.pressed);
-              const wasPressed = !!prev[idx];
-              if (pressed && !wasPressed) {
-                // Button 3 = thumbstick click on Quest controllers; 4/5 = A/B or X/Y
-                if (idx === 3 || idx === 4 || idx === 5) {
-                  if (ctrl) handleVrClickAction(ctrl);
-                }
-              }
-              prev[idx] = pressed;
+        if (!session || !session.inputSources) return;
+        const wantedHand = getHandHandedness(hand);
+        for (const src of session.inputSources) {
+          if (!src || !src.gamepad) continue;
+          if (wantedHand && src.handedness && src.handedness !== wantedHand) continue;
+          const gp = src.gamepad;
+          if (gp.hapticActuators && gp.hapticActuators[0] && typeof gp.hapticActuators[0].pulse === 'function') {
+            gp.hapticActuators[0].pulse(intensity, durationMs);
+          } else if (gp.vibrationActuator && typeof gp.vibrationActuator.playEffect === 'function') {
+            gp.vibrationActuator.playEffect('dual-rumble', {
+              duration: durationMs,
+              strongMagnitude: intensity,
+              weakMagnitude: intensity * 0.7
             });
-            prevJoyButtons.set(key, prev);
           }
+          if (wantedHand) break;
+        }
+      } catch (_) {}
+    }
+
+    function getHandWorldPos(hand, outVec) {
+      const out = outVec || new THREE.Vector3();
+      if (!hand || !hand.object3D) return null;
+      hand.object3D.getWorldPosition(out);
+      // Slight forward offset toward controller tip / palm
+      const fwd = new THREE.Vector3(0, -0.02, -0.08);
+      fwd.applyQuaternion(hand.object3D.getWorldQuaternion(new THREE.Quaternion()));
+      out.add(fwd);
+      return out;
+    }
+
+    function findTouchedGrabbable(hand, maxRadius = 0.24) {
+      const hPos = getHandWorldPos(hand);
+      if (!hPos) return null;
+      let best = null;
+      let bestDist = maxRadius;
+      const wPos = new THREE.Vector3();
+      const items = [...sc.querySelectorAll('.grabbable')];
+      for (let i = 0; i < items.length; i++) {
+        const el = items[i];
+        if (!el || !el.isConnected || !el.object3D) continue;
+        if (!isActuallyVisible(el.object3D)) continue;
+        const owner = el.closest('[data-mode]');
+        if (owner && owner.dataset.mode && sc.dataset.mode && owner.dataset.mode !== sc.dataset.mode) continue;
+        el.object3D.getWorldPosition(wPos);
+        const d = hPos.distanceTo(wPos);
+        if (d < bestDist) {
+          bestDist = d;
+          best = el;
         }
       }
-      requestAnimationFrame(vrLoop);
-    };
-    function pickCtrlForSourceFromList(ctrls, src) {
-      if (!ctrls.length) return null;
-      if (src && src.handedness) {
-        const m = ctrls.find((c) => (c.getAttribute('laser-controls') || '').includes('hand:' + src.handedness));
-        if (m) return m;
-      }
-      return ctrls[1] || ctrls[0];
+      return best;
     }
-    requestAnimationFrame(vrLoop);
 
-    bindVrControllers();
+    function findTouchedButton(hand, maxRadius = 0.26) {
+      const hPos = getHandWorldPos(hand);
+      if (!hPos) return null;
+      let best = null;
+      let bestDist = maxRadius;
+      const bPos = new THREE.Vector3();
+      const btns = [...sc.querySelectorAll('.btn')];
+      for (let i = 0; i < btns.length; i++) {
+        const el = btns[i];
+        if (!el || !el.isConnected || !el.object3D) continue;
+        if (!isActuallyVisible(el.object3D)) continue;
+        el.object3D.getWorldPosition(bPos);
+        const d = hPos.distanceTo(bPos);
+        if (d < bestDist) {
+          bestDist = d;
+          best = el;
+        }
+      }
+      return best;
+    }
+
+    function findRayButton(hand) {
+      const rcComp = hand && hand.components && hand.components.raycaster;
+      if (rcComp && rcComp.intersections && rcComp.intersections.length) {
+        for (let i = 0; i < rcComp.intersections.length; i++) {
+          let el = rcComp.intersections[i].object && rcComp.intersections[i].object.el;
+          while (el && !(el.classList && el.classList.contains('btn'))) el = el.parentElement;
+          if (el && isActuallyVisible(el.object3D)) return el;
+        }
+      }
+      return null;
+    }
+
+    function setTouchVisual(el, active) {
+      if (!el || !el.object3D) return;
+      try {
+        el.setAttribute('scale', active ? '1.12 1.12 1.12' : '1 1 1');
+      } catch (_) {}
+    }
+
+    function vrGrabStart(hand) {
+      if (!sys || vrHeldEl) return false;
+      // 1. Check direct button touch first, then laser button hit
+      const touchBtn = findTouchedButton(hand, 0.24);
+      if (touchBtn) {
+        pulseVrHaptics(hand, 0.35, 35);
+        triggerBtn(touchBtn);
+        return true;
+      }
+      const rayBtn = findRayButton(hand);
+      if (rayBtn) {
+        pulseVrHaptics(hand, 0.35, 35);
+        triggerBtn(rayBtn);
+        return true;
+      }
+      // 2. Only grab an element if the VR hand/controller is actually inside/touching it
+      const target = findTouchedGrabbable(hand, 0.24);
+      if (!target) return false;
+      const picked = sys.pick(target);
+      if (!picked) return false;
+      vrHeldEl = picked;
+      vrHeldHand = hand;
+      sys.held = picked;
+      if (hand && hand.object3D) {
+        hand.object3D.attach(picked.object3D);
+        picked.object3D.position.set(0, -0.02, -0.08);
+        picked.object3D.rotation.set(0, 0, 0);
+      }
+      setTouchVisual(picked, true);
+      pulseVrHaptics(hand, 0.45, 45);
+      return true;
+    }
+
+    function vrGrabRelease(hand) {
+      if (!sys || !vrHeldEl) return false;
+      if (hand && vrHeldHand && hand !== vrHeldHand) return false;
+      const el = vrHeldEl;
+      vrHeldEl = null;
+      vrHeldHand = null;
+      sys.held = null;
+      setTouchVisual(el, false);
+      try {
+        sys.drop(el);
+      } catch (_) {}
+      pulseVrHaptics(hand, 0.22, 25);
+      return true;
+    }
+
+    function pickHandForSource(inputSource) {
+      const hands = [...sc.querySelectorAll('[laser-controls]')];
+      if (!hands.length) return null;
+      if (inputSource && inputSource.handedness) {
+        const match = hands.find((h) => (h.getAttribute('laser-controls') || '').includes('hand:' + inputSource.handedness));
+        if (match) return match;
+      }
+      return hands[1] || hands[0];
+    }
+
+    function bindVrTouchControls() {
+      sc.querySelectorAll('[laser-controls]').forEach((hand) => {
+        if (hand.__vrTouchBound) return;
+        hand.__vrTouchBound = true;
+
+        const onPress = () => { vrGrabStart(hand); };
+        const onRelease = () => { vrGrabRelease(hand); };
+
+        hand.addEventListener('triggerdown', onPress);
+        hand.addEventListener('triggerup', onRelease);
+        hand.addEventListener('gripdown', onPress);
+        hand.addEventListener('gripup', onRelease);
+      });
+    }
+
+    function bindXrSessionTouch() {
+      const xr = sc.renderer && sc.renderer.xr;
+      const session = xr && xr.getSession && xr.getSession();
+      if (!session || session.__wonkaTouchSessionBound) return;
+      session.__wonkaTouchSessionBound = true;
+
+      session.addEventListener('selectstart', (ev) => {
+        const hand = pickHandForSource(ev.inputSource);
+        if (hand) vrGrabStart(hand);
+      });
+      session.addEventListener('selectend', (ev) => {
+        const hand = pickHandForSource(ev.inputSource);
+        vrGrabRelease(hand);
+      });
+      session.addEventListener('squeezestart', (ev) => {
+        const hand = pickHandForSource(ev.inputSource);
+        if (hand) vrGrabStart(hand);
+      });
+      session.addEventListener('squeezeend', (ev) => {
+        const hand = pickHandForSource(ev.inputSource);
+        vrGrabRelease(hand);
+      });
+    }
+
+    // Subtle hover ring on the touched element in VR so the user sees what their hand is on
+    const vrTouchTick = () => {
+      if (sc.is('vr-mode')) {
+        const hands = [...sc.querySelectorAll('[laser-controls]')];
+        let touched = null;
+        for (let i = 0; i < hands.length; i++) {
+          const g = findTouchedGrabbable(hands[i], 0.24);
+          if (g) { touched = g; break; }
+        }
+        if (vrTouchHighlight && vrTouchHighlight !== touched && vrTouchHighlight !== vrHeldEl) {
+          setTouchVisual(vrTouchHighlight, false);
+        }
+        vrTouchHighlight = touched;
+        if (vrTouchHighlight && vrTouchHighlight !== vrHeldEl) {
+          setTouchVisual(vrTouchHighlight, true);
+        }
+      }
+      requestAnimationFrame(vrTouchTick);
+    };
+    requestAnimationFrame(vrTouchTick);
+
+    bindVrTouchControls();
     sc.addEventListener('enter-vr', () => {
-      bindVrControllers();
-      setTimeout(bindXrSessionDirect, 120);
-      if (sys && sys.refreshRaycasters) sys.refreshRaycasters();
+      vrHeldEl = null;
+      vrHeldHand = null;
+      if (sys) sys.held = null;
+      bindVrTouchControls();
+      setTimeout(bindXrSessionTouch, 150);
+    });
+    sc.addEventListener('exit-vr', () => {
+      if (vrHeldEl && sys) {
+        const el = vrHeldEl;
+        vrHeldEl = null;
+        vrHeldHand = null;
+        sys.held = null;
+        setTouchVisual(el, false);
+        try { sys.drop(el); } catch (_) {}
+      }
     });
 
     const pick = sys.pick.bind(sys), drop = sys.drop.bind(sys);
