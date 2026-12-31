@@ -223,6 +223,7 @@ window.addEventListener('DOMContentLoaded', () => {
     show(P.btn2, Boolean(btn2), btn2);
   };
   const hidePanel = () => {
+    if (sys && sys.refreshRaycasters) setTimeout(() => sys.refreshRaycasters(), 40);
     P.el.setAttribute('visible', false);
     P.el.object3D.visible = false;
     P.fn = null; P.fn2 = null;
@@ -243,6 +244,7 @@ window.addEventListener('DOMContentLoaded', () => {
       if (d) el.classList.toggle('grabbable', on && !d.locked);
     });
     dots.forEach((d) => { d.object3D.visible = n === 1; });
+    if (sys && sys.refreshRaycasters) setTimeout(() => sys.refreshRaycasters(), 40);
   };
 
   // Retire les poids de la phase 1 et les portions de la phase 2 posés sur la scène (pas les étagères)
@@ -423,41 +425,151 @@ window.addEventListener('DOMContentLoaded', () => {
     });
 
 
-    // --- WebXR VR Controller Button Fix (mirrors desktop pointerdown behavior) ---
-    function fireVrButtonClick(ctrl) {
-      const rcComp = ctrl.components && ctrl.components.raycaster;
-      if (!rcComp) return;
+    // --- WebXR VR Controller Button + Grab/Drop + Session Fallback Fix ---
+    function findBtnFromHit(hit) {
+      let el = hit && hit.object && hit.object.el;
+      while (el && !(el.classList && el.classList.contains('btn'))) {
+        el = el.parentElement;
+      }
+      return (el && isActuallyVisible(el.object3D)) ? el : null;
+    }
+
+    function findGrabbableFromHit(hit) {
+      let el = hit && hit.object && hit.object.el;
+      while (el && !(el.classList && el.classList.contains('grabbable'))) {
+        el = el.parentElement;
+      }
+      return (el && isActuallyVisible(el.object3D)) ? el : null;
+    }
+
+    function getControllerRayHit(ctrl, predicate) {
+      const rcComp = ctrl && ctrl.components && ctrl.components.raycaster;
+      if (!rcComp) return null;
+      if (typeof rcComp.refreshObjects === 'function') {
+        try { rcComp.refreshObjects(); } catch (_) {}
+      }
       const hits = rcComp.intersections || [];
       for (let i = 0; i < hits.length; i++) {
-        let el = hits[i].object && hits[i].object.el;
-        while (el && !(el.classList && el.classList.contains('btn'))) {
-          el = el.parentElement;
-        }
-        if (el && isActuallyVisible(el.object3D)) {
-          triggerBtn(el);
-          return;
+        const match = predicate(hits[i]);
+        if (match) return match;
+      }
+      return null;
+    }
+
+    function fireVrButtonClick(ctrl) {
+      const btn = getControllerRayHit(ctrl, findBtnFromHit);
+      if (btn) {
+        triggerBtn(btn);
+        return true;
+      }
+      return false;
+    }
+
+    function dropHeldWeightAtPlane(ctrl) {
+      if (!sys || !sys.held) return false;
+      const rcComp = ctrl && ctrl.components && ctrl.components.raycaster;
+      const ray = rcComp && rcComp.raycaster && rcComp.raycaster.ray;
+      if (ray) {
+        const pt = new THREE.Vector3();
+        if (ray.intersectPlane(sys.plane, pt)) {
+          pt.x = Math.max(-3, Math.min(3, pt.x));
+          pt.z = Math.max(-2.6, Math.min(0, pt.z));
+          sys.el.object3D.attach(sys.held.object3D);
+          sys.held.object3D.position.copy(pt);
         }
       }
+      const w = sys.held;
+      sys.held = null;
+      sys.drop(w);
+      return true;
     }
 
     function bindVrControllers() {
       sc.querySelectorAll('[laser-controls]').forEach((ctrl) => {
         if (ctrl.__vrBtnBound) return;
         ctrl.__vrBtnBound = true;
-        ctrl.addEventListener('triggerdown', () => fireVrButtonClick(ctrl));
+        ctrl.addEventListener('triggerdown', () => {
+          if (fireVrButtonClick(ctrl)) return;
+          if (sys && sys.tapToPlace && sys.held) {
+            dropHeldWeightAtPlane(ctrl);
+            return;
+          }
+          const grabEl = getControllerRayHit(ctrl, findGrabbableFromHit);
+          if (grabEl && sys && typeof sys.grabVR === 'function' && !sys.held) {
+            sys.held = sys.grabVR(ctrl, grabEl);
+          }
+        });
+        ctrl.addEventListener('gripdown', () => {
+          const grabEl = getControllerRayHit(ctrl, findGrabbableFromHit);
+          if (grabEl && sys && typeof sys.grabVR === 'function' && !sys.held) {
+            sys.held = sys.grabVR(ctrl, grabEl);
+          }
+        });
+        ctrl.addEventListener('gripup', () => {
+          if (sys && !sys.tapToPlace && sys.held) {
+            const w = sys.held;
+            sys.held = null;
+            sys.drop(w);
+          }
+        });
         ctrl.addEventListener('raycaster-intersection', () => {
           if (ctrl.components && ctrl.components.raycaster) {
-            ctrl.components.raycaster.refreshObjects();
+            try { ctrl.components.raycaster.refreshObjects(); } catch (_) {}
           }
         });
       });
     }
+
+    function bindXrSessionFallback() {
+      const xr = sc.renderer && sc.renderer.xr;
+      const session = xr && xr.getSession && xr.getSession();
+      if (!session || session.__wonkaSessionBound) return;
+      session.__wonkaSessionBound = true;
+
+      const pickCtrlForSource = (inputSource) => {
+        const ctrls = [...sc.querySelectorAll('[laser-controls]')];
+        if (!ctrls.length) return null;
+        if (inputSource && inputSource.handedness) {
+          const match = ctrls.find((c) => (c.getAttribute('laser-controls') || '').includes('hand:' + inputSource.handedness));
+          if (match) return match;
+        }
+        return ctrls[1] || ctrls[0];
+      };
+
+      session.addEventListener('selectstart', (ev) => {
+        const ctrl = pickCtrlForSource(ev.inputSource);
+        if (!ctrl) return;
+        if (fireVrButtonClick(ctrl)) return;
+        if (sys && sys.tapToPlace && sys.held) {
+          dropHeldWeightAtPlane(ctrl);
+        }
+      });
+
+      session.addEventListener('squeezestart', (ev) => {
+        const ctrl = pickCtrlForSource(ev.inputSource);
+        if (!ctrl || !sys) return;
+        const grabEl = getControllerRayHit(ctrl, findGrabbableFromHit);
+        if (grabEl && typeof sys.grabVR === 'function' && !sys.held) {
+          sys.held = sys.grabVR(ctrl, grabEl);
+        }
+      });
+
+      session.addEventListener('squeezeend', () => {
+        if (sys && !sys.tapToPlace && sys.held) {
+          const w = sys.held;
+          sys.held = null;
+          sys.drop(w);
+        }
+      });
+    }
+
     bindVrControllers();
     sc.addEventListener('enter-vr', () => {
       bindVrControllers();
+      setTimeout(bindXrSessionFallback, 150);
       sc.querySelectorAll('[laser-controls]').forEach((ctrl) => {
         if (ctrl.components && ctrl.components.raycaster) {
-          ctrl.components.raycaster.refreshObjects();
+          try { ctrl.components.raycaster.refreshObjects(); } catch (_) {}
         }
       });
     });
