@@ -114,6 +114,7 @@ window.addEventListener('DOMContentLoaded', () => {
       'p1-ok':        'audio/vo/p1-ok.mp3',
       'p1-bad':       'audio/vo/p1-bad.mp3',
       'p1-finish':    'audio/vo/p1-finish.mp3',
+      'p2-start':       'audio/vo/p2-start.mp3',
       'p2-s1-ok':  'audio/vo/p2-s1-ok.mp3',
       'p2-s2-ok':  'audio/vo/p2-s2-ok.mp3',
       'p2-recipe-start':  'audio/vo/p2-recipe-start.mp3',
@@ -129,6 +130,12 @@ window.addEventListener('DOMContentLoaded', () => {
       'p2-mix-ready':  'audio/vo/p2-mix-ready.mp3',
       'p2-mix-spin':  'audio/vo/p2-mix-spin.mp3',
       'p2-quiz-expr':  'audio/vo/p2-quiz-expr.mp3',
+      'p1-m0-q':      'audio/vo/p1-m0-start.mp3',
+      'p1-m1-q':      'audio/vo/p1-m1-start.mp3',
+      'p1-m2-q':      'audio/vo/p1-m2-start.mp3',
+      'p1-m3-q':      'audio/vo/p1-m3-start.mp3',
+      'p2-q-total':     'audio/vo/p2-quiz-expr.mp3',
+      'p2-q-kg':        'audio/vo/p2-quiz-kg.mp3',
       'p2-quiz-kg':  'audio/vo/p2-quiz-kg.mp3',
       'p2-quiz-ok':  'audio/vo/p2-quiz-ok.mp3',
       'p2-check-bad':  'audio/vo/p2-check-bad.mp3',
@@ -140,15 +147,47 @@ window.addEventListener('DOMContentLoaded', () => {
       this.a.addEventListener('ended', restore);
       this.a.addEventListener('error', restore);
     },
+    fallbacks: {
+      'p1-m0-q': 'p1-m0-start',
+      'p1-m1-q': 'p1-m1-start',
+      'p1-m2-q': 'p1-m2-start',
+      'p1-m3-q': 'p1-m3-start',
+      'p2-q-total': 'p2-quiz-expr',
+      'p2-q-kg': 'p2-quiz-kg'
+    },
     play(key) {
-      if (!Snd.on || !key || !this.files[key]) return;
+      if (!Snd.on || !key) return;
+      const primary = this.files[key];
+      const fbKey = this.fallbacks && this.fallbacks[key];
+      const fallback = fbKey ? this.files[fbKey] : null;
+      const src = primary || fallback;
+      if (!src) return;
       const restore = () => { if (Music.a) Music.a.volume = this.baseVolume; };
       this.a.pause();
       this.a.currentTime = 0;
-      this.a.src = this.files[key];
+      this.a.onerror = null;
+      if (primary && fallback && primary !== fallback) {
+        this.a.onerror = () => {
+          this.a.onerror = restore;
+          this.a.src = fallback;
+          const retry = this.a.play();
+          if (retry && retry.catch) retry.catch(restore);
+        };
+      } else {
+        this.a.onerror = restore;
+      }
+      this.a.src = src;
       if (Music.a) Music.a.volume = this.duckVolume;
       const p = this.a.play();
-      if (p && p.catch) p.catch(restore);
+      if (p && p.catch) p.catch(() => {
+        if (primary && fallback && primary !== fallback) {
+          this.a.src = fallback;
+          const retry = this.a.play();
+          if (retry && retry.catch) retry.catch(restore);
+        } else {
+          restore();
+        }
+      });
     },
     stop() {
       this.a.pause();

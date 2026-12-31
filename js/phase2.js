@@ -412,12 +412,12 @@ window.addEventListener('DOMContentLoaded', () => {
       const expr = L.RECIPE.map((r) => L.fmt(r.g)).join(' + ');
       setText('Étape 4/5 · Le poids total', `Calcule : ${expr} = ?`,
         'Choisis la bonne réponse.', '');
-      say(`Devine malin ! Combien font ${expr} ? Choisis la réponse qui brille !`, true, 'p2-quiz-expr');
+      say(`Devine malin ! Combien font ${expr} ? Choisis la réponse qui brille !`, true, 'p2-q-total');
     } else {
       const totalStr = L.fmt(L.recipeTotal());
       setText('Étape 4/5 · En kilogrammes', `Le mélange pèse ${totalStr}.`,
         'Combien de kilogrammes cela fait-il ?', '');
-      say(`Trop fort ! Le bol pèse ${totalStr}. À ton avis, ça fait combien de kilogrammes ?`, true, 'p2-quiz-kg');
+      say(`Trop fort ! Le bol pèse ${totalStr}. À ton avis, ça fait combien de kilogrammes ?`, true, 'p2-q-kg');
     }
     setQuizLayout(true);
     setBtns(arr.map.A, arr.map.B, arr.map.C);
@@ -551,9 +551,18 @@ window.addEventListener('DOMContentLoaded', () => {
     refreshBowl(); refreshStars();
     showBoard(false);
     setBtns(null, null, null);
+    if (window.WonkaVOPlayer && typeof window.WonkaVOPlayer.play === 'function') {
+      window.WonkaVOPlayer.play('p2-start');
+    }
     W.panel('La commande de Charlie',
       'Charlie veut un grand gâteau au chocolat !\nTu vas chercher les ingrédients, les peser et les mélanger.\nAstuce : touche une portion pour la prendre, puis touche la balance ou le bol pour la poser.\nDurée : environ 5 à 7 minutes.',
-      'C’est parti !', () => { W.hidePanel(); goStage(1); });
+      'C’est parti !', () => {
+        if (window.WonkaVOPlayer && typeof window.WonkaVOPlayer.stop === 'function') {
+          window.WonkaVOPlayer.stop();
+        }
+        W.hidePanel();
+        goStage(1);
+      });
   }
 
   function leavePhase2() {
