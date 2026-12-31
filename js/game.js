@@ -556,8 +556,12 @@ window.addEventListener('DOMContentLoaded', () => {
       } catch (_) {}
     }
 
+    let lastVrToggleAt = 0;
     function vrGrabStart(hand) {
       if (!sys) return false;
+      const now = performance.now();
+      if (now - lastVrToggleAt < 120) return false;
+      lastVrToggleAt = now;
       if (vrHeldEl || (sys.held && sys.held.isConnected)) {
         return vrGrabRelease(hand);
       }
@@ -582,7 +586,12 @@ window.addEventListener('DOMContentLoaded', () => {
       vrHeldEl = picked;
       vrHeldHand = hand;
       sys.held = picked;
-      // Copy remains attached to #cam (head) created by sys.pick(target)
+      // Attach directly to the joystick / controller hand
+      if (hand && hand.object3D && picked.object3D) {
+        hand.object3D.attach(picked.object3D);
+        picked.object3D.position.set(0, -0.02, -0.10);
+        picked.object3D.rotation.set(0, 0, 0);
+      }
       setTouchVisual(picked, true);
       pulseVrHaptics(hand, 0.45, 45);
       return true;

@@ -113,7 +113,7 @@ AFRAME.registerSystem('lab', {
       let o = hit.object; while (o && !(o.el && o.el.classList && o.el.classList.contains('grabbable'))) o = o.parent;
       if (!o || !o.el) return;
       this.held = this.pick(o.el);
-      look(false);
+      look(false); this.drag(e);
     });
     window.addEventListener('pointermove', (e) => this.held && this.drag(e));
     window.addEventListener('pointerup', () => {
@@ -122,7 +122,6 @@ AFRAME.registerSystem('lab', {
     });
   },
   drag(e) {
-    if (this.held && this.held.dataset && this.held.dataset.headCopy === '1') return;
     this.rc.setFromCamera(this.ndc(e), this.el.camera);
     const p = new THREE.Vector3();
     if (this.rc.ray.intersectPlane(this.plane, p)) {
@@ -131,27 +130,11 @@ AFRAME.registerSystem('lab', {
       this.held.object3D.position.copy(p);
     }
   },
-  // Attache l'élément à la tête (#cam) pour le déplacer (sans créer de doublons en chaîne)
-  attachToHead(el) {
-    const cam = this.el.querySelector('#cam');
-    const host = (cam && cam.object3D) || this.el.camera;
-    if (host && el && el.object3D) {
-      host.add(el.object3D);
-      el.object3D.position.set(0, -0.14, -0.78);
-      el.object3D.rotation.set(0, 0, 0);
-    }
-    el.dataset.pan = '';
-    el.dataset.headCopy = '1';
-    return el;
-  },
-  // Prend un poids/ingrédient : si c'est un spawner, crée UNE seule copie (sauf si un objet est déjà tenu) ;
+  // Prend un poids/ingrédient : si c'est un spawner, crée UNE seule copie ;
   // sinon déplace l'élément lui-même jusqu'à la balance, au bol ou à la table.
   pick(el) {
     if (!el) return null;
-    if (this.held && this.held.isConnected) {
-      this.attachToHead(this.held);
-      return this.held;
-    }
+    if (this.held && this.held.isConnected) return this.held;
     const wd = (el.components && el.components.weight && el.components.weight.data) || el.getAttribute('weight') || {};
     let target = el;
     if (wd.spawner) {
@@ -173,7 +156,7 @@ AFRAME.registerSystem('lab', {
       if (side) { this.layout(side); this.update(); }
     }
     this.held = target;
-    return this.attachToHead(target);
+    return target;
   },
   grabVR(hand, el) {
     let target = el;
@@ -182,7 +165,13 @@ AFRAME.registerSystem('lab', {
     }
     if (!target && el && el.closest) target = el.closest('.grabbable');
     if (!target) return null;
-    return this.pick(target);
+    const picked = this.pick(target);
+    if (picked && hand && hand.object3D) {
+      hand.object3D.attach(picked.object3D);
+      picked.object3D.position.set(0, -0.02, -0.10);
+      picked.object3D.rotation.set(0, 0, 0);
+    }
+    return picked;
   },
   drop(el) {
     if (!el || !el.object3D) return;
