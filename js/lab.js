@@ -48,6 +48,33 @@ AFRAME.registerComponent('weight', {
 AFRAME.registerSystem('lab', {
   init() {
     this.angle = 0; this.target = 0; this.held = null;
+
+    // Refresh raycaster targets after spawning weights or switching phases
+    const refreshRaycasters = () => {
+      this.el.querySelectorAll('[raycaster]').forEach((rcEl) => {
+        const rc = rcEl.components && rcEl.components.raycaster;
+        if (rc && typeof rc.refreshObjects === 'function') {
+          try { rc.refreshObjects(); } catch (_) {}
+        }
+      });
+    };
+    this.refreshRaycasters = refreshRaycasters;
+    this.releaseHeld = () => {
+      if (this.held) {
+        try { this.drop(this.held); } catch (_) {}
+        this.held = null;
+      }
+      this.el.querySelectorAll('[vr-grab]').forEach((h) => {
+        if (h.components && h.components['vr-grab']) h.components['vr-grab'].w = null;
+      });
+    };
+    ['loaded', 'challenge-start', 'mode-change', 'phase2-start', 'finished'].forEach((ev) => {
+      this.el.addEventListener(ev, () => {
+        this.releaseHeld();
+        setTimeout(refreshRaycasters, 80);
+      });
+    });
+
     this.zones = [];           // zones de dépôt spéciales : { x, z, r, active, accept(el) -> booléen }
     this.tapToPlace = false;   // phase 2 : une touche prend la portion, une autre la pose
     this.onLost = null;        // phase 2 : portion lâchée hors zone (retour sur son étagère)
@@ -184,7 +211,10 @@ AFRAME.registerComponent('vr-grab', {
     const down = () => {
       // Phase 2 : une pression prend la portion, une autre la pose (pas besoin de maintenir la gâchette)
       if (sys.tapToPlace && this.w) { sys.drop(this.w); this.w = null; return; }
-      const hit = this.el.components.raycaster.intersectedEls[0];
+      const rcComp = this.el.components && this.el.components.raycaster;
+      if (rcComp && typeof rcComp.refreshObjects === 'function') rcComp.refreshObjects();
+      let hit = rcComp && rcComp.intersectedEls && rcComp.intersectedEls[0];
+      if (!hit && sys && sys.refreshRaycasters) sys.refreshRaycasters();
       if (!hit) return;
       // Bouton 3D : la gâchette le presse (sans cela, rien ne répond en VR)
       const btn = hit.closest && hit.closest('.btn');

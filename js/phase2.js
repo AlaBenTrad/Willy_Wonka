@@ -534,6 +534,11 @@ window.addEventListener('DOMContentLoaded', () => {
     S.bowl = L.emptyBowl(); S.quiz = null; S.busy = false;
     zone.active = true;
     W.phase2.active = true;
+    setTimeout(() => {
+      if (sc.systems && sc.systems.lab && sc.systems.lab.refreshRaycasters) {
+        sc.systems.lab.refreshRaycasters();
+      }
+    }, 100);
     W.setOverride(onBtn);
     sys().tapToPlace = true; sys().onLost = onLost;   // toucher pour prendre, toucher pour poser
     CFG.SNAP_RADIUS = 0.34;                           // plateaux plus faciles à atteindre
