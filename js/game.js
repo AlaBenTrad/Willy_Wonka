@@ -102,6 +102,9 @@ window.addEventListener('DOMContentLoaded', () => {
     a: new Audio(),
     baseVolume: 0.35,
     duckVolume: 0.12,
+    queue: [],
+    playing: false,
+    currentKey: null,
     files: {
       'welcome':      'audio/vo/welcome.mp3',
       'menu':         'audio/vo/menu.mp3',
@@ -142,10 +145,28 @@ window.addEventListener('DOMContentLoaded', () => {
       'p2-finish':  'audio/vo/p2-finish.mp3',
       'p2-return':  'audio/vo/p2-return.mp3'
     },
+    isBusy() {
+      if (!this.playing) return false;
+      if (this.a.ended || this.a.paused) {
+        this.playing = false;
+        this.currentKey = null;
+        return false;
+      }
+      return true;
+    },
     init() {
-      const restore = () => { if (Music.a) Music.a.volume = this.baseVolume; };
-      this.a.addEventListener('ended', restore);
-      this.a.addEventListener('error', restore);
+      const onFinish = () => {
+        this.playing = false;
+        this.currentKey = null;
+        if (this.queue.length > 0 && Snd.on) {
+          const nextKey = this.queue.shift();
+          this._startNow(nextKey);
+        } else {
+          if (Music.a) Music.a.volume = this.baseVolume;
+        }
+      };
+      this.a.addEventListener('ended', onFinish);
+      this.a.addEventListener('error', onFinish);
     },
     fallbacks: {
       'p1-m0-q': 'p1-m0-start',
@@ -155,26 +176,39 @@ window.addEventListener('DOMContentLoaded', () => {
       'p2-q-total': 'p2-quiz-expr',
       'p2-q-kg': 'p2-quiz-kg'
     },
-    play(key) {
+    _startNow(key) {
       if (!Snd.on || !key) return;
       const primary = this.files[key];
       const fbKey = this.fallbacks && this.fallbacks[key];
       const fallback = fbKey ? this.files[fbKey] : null;
       const src = primary || fallback;
-      if (!src) return;
-      const restore = () => { if (Music.a) Music.a.volume = this.baseVolume; };
-      this.a.pause();
-      this.a.currentTime = 0;
+      if (!src) {
+        this.playing = false;
+        this.currentKey = null;
+        return;
+      }
+      this.playing = true;
+      this.currentKey = key;
+      const finish = () => {
+        this.playing = false;
+        this.currentKey = null;
+        if (this.queue.length > 0 && Snd.on) {
+          const nextKey = this.queue.shift();
+          this._startNow(nextKey);
+        } else if (Music.a) {
+          Music.a.volume = this.baseVolume;
+        }
+      };
       this.a.onerror = null;
       if (primary && fallback && primary !== fallback) {
         this.a.onerror = () => {
-          this.a.onerror = restore;
+          this.a.onerror = finish;
           this.a.src = fallback;
           const retry = this.a.play();
-          if (retry && retry.catch) retry.catch(restore);
+          if (retry && retry.catch) retry.catch(finish);
         };
       } else {
-        this.a.onerror = restore;
+        this.a.onerror = finish;
       }
       this.a.src = src;
       if (Music.a) Music.a.volume = this.duckVolume;
@@ -183,13 +217,27 @@ window.addEventListener('DOMContentLoaded', () => {
         if (primary && fallback && primary !== fallback) {
           this.a.src = fallback;
           const retry = this.a.play();
-          if (retry && retry.catch) retry.catch(restore);
+          if (retry && retry.catch) retry.catch(finish);
         } else {
-          restore();
+          finish();
         }
       });
     },
+    play(key) {
+      if (!Snd.on || !key) return;
+      if (this.isBusy()) {
+        // Ne pas couper l'MP3 en cours : éviter les doublons consécutifs identiques
+        if (this.currentKey !== key && this.queue[this.queue.length - 1] !== key) {
+          this.queue.push(key);
+        }
+        return;
+      }
+      this._startNow(key);
+    },
     stop() {
+      this.queue = [];
+      this.playing = false;
+      this.currentKey = null;
       this.a.pause();
       this.a.currentTime = 0;
       if (Music.a) Music.a.volume = this.baseVolume;
@@ -793,13 +841,28 @@ window.addEventListener('DOMContentLoaded', () => {
     requestAnimationFrame(vrTouchTick);
 
     bindVrTouchControls();
+    let welcomePlayedOnVr = false;
+    const playWelcomeInVr = () => {
+      if (welcomePlayedOnVr) return;
+      welcomePlayedOnVr = true;
+      Snd.start();
+      if (typeof VO !== 'undefined' && VO.play) VO.play('welcome');
+    };
     sc.addEventListener('enter-vr', () => {
       vrHeldEl = null;
       vrHeldHand = null;
       if (sys) sys.held = null;
       bindVrTouchControls();
       setTimeout(bindXrSessionTouch, 150);
+      playWelcomeInVr();
     });
+    const vrBtn = sc.canvas && sc.canvas.parentElement && sc.canvas.parentElement.querySelector('.a-enter-vr-button');
+    if (vrBtn) {
+      vrBtn.addEventListener('click', () => {
+        Snd.start();
+        setTimeout(playWelcomeInVr, 250);
+      }, { passive: true });
+    }
     sc.addEventListener('exit-vr', () => {
       if (vrHeldEl && sys) {
         const el = vrHeldEl;
@@ -837,6 +900,6 @@ window.addEventListener('DOMContentLoaded', () => {
     setMode(1);
 
     panel('Wonka Balance Factory', 'Aide Choco à préparer les pesées de Willy Wonka et décroche ton Golden Ticket !', 'Jouer !', () => { Snd.start(); menu(); });
-    sayVO('Bienvenue dans Wonka Balance Factory ! Aide Choco à préparer les pesées et décroche ton Golden Ticket !', 'welcome');
+    sc.emit('choco-say', { text: 'Bienvenue dans Wonka Balance Factory ! Aide Choco à préparer les pesées et décroche ton Golden Ticket !', voiceOver: false, voKey: 'welcome' });
   });
 });
