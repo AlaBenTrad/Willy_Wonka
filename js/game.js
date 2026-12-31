@@ -113,7 +113,27 @@ window.addEventListener('DOMContentLoaded', () => {
       'p1-m3-start':  'audio/vo/p1-m3-start.mp3',
       'p1-ok':        'audio/vo/p1-ok.mp3',
       'p1-bad':       'audio/vo/p1-bad.mp3',
-      'p1-finish':    'audio/vo/p1-finish.mp3'
+      'p1-finish':    'audio/vo/p1-finish.mp3',
+      'p2-s1-ok':  'audio/vo/p2-s1-ok.mp3',
+      'p2-s2-ok':  'audio/vo/p2-s2-ok.mp3',
+      'p2-recipe-start':  'audio/vo/p2-recipe-start.mp3',
+      'p2-shelves':  'audio/vo/p2-shelves.mp3',
+      'p2-gather-done':  'audio/vo/p2-gather-done.mp3',
+      'p2-gather-rem':  'audio/vo/p2-gather-rem.mp3',
+      'p2-weigh-wrong':  'audio/vo/p2-weigh-wrong.mp3',
+      'p2-weigh-reset':  'audio/vo/p2-weigh-reset.mp3',
+      'p2-weigh-more':  'audio/vo/p2-weigh-more.mp3',
+      'p2-weigh-start':  'audio/vo/p2-weigh-start.mp3',
+      'p2-weigh-retry':  'audio/vo/p2-weigh-retry.mp3',
+      'p2-weigh-done':  'audio/vo/p2-weigh-done.mp3',
+      'p2-mix-ready':  'audio/vo/p2-mix-ready.mp3',
+      'p2-mix-spin':  'audio/vo/p2-mix-spin.mp3',
+      'p2-quiz-expr':  'audio/vo/p2-quiz-expr.mp3',
+      'p2-quiz-kg':  'audio/vo/p2-quiz-kg.mp3',
+      'p2-quiz-ok':  'audio/vo/p2-quiz-ok.mp3',
+      'p2-check-bad':  'audio/vo/p2-check-bad.mp3',
+      'p2-finish':  'audio/vo/p2-finish.mp3',
+      'p2-return':  'audio/vo/p2-return.mp3'
     },
     init() {
       const restore = () => { if (Music.a) Music.a.volume = this.baseVolume; };
@@ -137,6 +157,7 @@ window.addEventListener('DOMContentLoaded', () => {
     }
   };
   VO.init();
+  window.WonkaVOPlayer = { play: (k) => VO.play(k), stop: () => VO.stop() };
 
   const muteBtn = document.getElementById('btn-mute');
   if (muteBtn) muteBtn.addEventListener('click', () => { Snd.start(); Snd.toggle(); });

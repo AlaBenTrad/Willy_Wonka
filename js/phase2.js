@@ -88,9 +88,13 @@ window.addEventListener('DOMContentLoaded', () => {
 
   const speakMascot = (text, opts = {}) => {
     if (!text) return;
-    sc.emit('choco-say', { text, voiceOver: Boolean(opts && opts.voiceOver) });
+    const key = (opts && opts.voKey) || null;
+    if (key && window.WonkaVOPlayer && typeof window.WonkaVOPlayer.play === 'function') {
+      window.WonkaVOPlayer.play(key);
+    }
+    sc.emit('choco-say', { text, voiceOver: Boolean(opts && opts.voiceOver), voKey: key });
   };
-  const say = (t, voiceOver = true) => speakMascot(t, { voiceOver });
+  const say = (t, voiceOver = true, voKey = null) => speakMascot(t, { voiceOver, voKey });
   const showBoard = (on) => { W.board.setAttribute('visible', on); W.board.object3D.visible = on; };
   const feedColor = (s) => (s === 'exact' ? '#7CFC9A' : (s === 'over' || s === 'high' || s === 'other') ? '#ffb347' : '#ffd166');
   const setText = (title, story, goal, feed) => {
@@ -287,9 +291,9 @@ window.addEventListener('DOMContentLoaded', () => {
     W.layoutBoard();
     if (L.RECIPE.every((r) => S.seen[r.id])) {
       setBtns('Menu', null, 'Peser !');
-      say('Bravo ! Tu as réuni tous les ingrédients à gauche. Avance vers la balance pour peser !', true);
+      say('Bravo ! Tu as réuni tous les ingrédients à gauche. Avance vers la balance pour peser !', true, 'p2-gather-done');
     } else {
-      say(`Bien ! Il reste à apporter : ${L.RECIPE.filter((r) => !S.seen[r.id]).map((r) => L.INGREDIENTS[r.id].label).join(', ')}.`);
+      say(`Bien ! Il reste à apporter : ${L.RECIPE.filter((r) => !S.seen[r.id]).map((r) => L.INGREDIENTS[r.id].label).join(', ')}.`, false, 'p2-gather-rem');
     }
   }
 
@@ -302,7 +306,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const cur = L.RECIPE[S.ing].id;
     if (id !== cur) {
       W.Snd.fx('bad');
-      say(`Pas encore ! Pèse d’abord le ${L.INGREDIENTS[cur].name}.`);
+      say(`Pas encore ! Pèse d’abord le ${L.INGREDIENTS[cur].name}.`, false, 'p2-weigh-wrong');
       return false;                               // la portion retombe sur la table
     }
     S.bowl = L.pour(S.bowl, id, d.mass);
@@ -314,13 +318,13 @@ window.addEventListener('DOMContentLoaded', () => {
       S.mistakes++;
       W.Snd.fx('bad');
       sc.emit('answered', { ok: false, hint: null });
-      say('Presque ! Vide le bol et recommence.');
+      say('Presque ! Vide le bol et recommence.', false, 'p2-weigh-reset');
     } else if (f.state === 'exact') {
       W.Snd.fx('ok');
       sc.emit('answered', { ok: true });
       nextIngredient();
     } else {
-      say(`Continue ! Il manque encore du ${L.INGREDIENTS[id].name}.`);
+      say(`Continue ! Il manque encore du ${L.INGREDIENTS[id].name}.`, false, 'p2-weigh-more');
     }
     return true;
   }
@@ -332,7 +336,7 @@ window.addEventListener('DOMContentLoaded', () => {
       `Objectif : ${L.fmt(r.g)} de ${ing.name}. Pose les portions sur la balance.`,
       'Quand la pesée est juste, touche la portion puis touche le bol pour la verser.', '');
     setBtns('Vider le bol', null, null);
-    say(S.ing === 0 ? 'Commence par le cacao !' : `Maintenant, le ${ing.name} !`);
+    say(S.ing === 0 ? 'Commence par le cacao !' : `Maintenant, le ${ing.name} !`, false, 'p2-weigh-start');
     updateWeigh();
   }
 
@@ -341,7 +345,7 @@ window.addEventListener('DOMContentLoaded', () => {
     const id = L.RECIPE[S.ing].id;
     S.bowl = L.clearIngredient(S.bowl, id);
     refreshBowl();
-    say('Pas de souci ! Recommence avec la bonne quantité.');
+    say('Pas de souci ! Recommence avec la bonne quantité.', false, 'p2-weigh-retry');
     updateWeigh();
   }
 
@@ -352,7 +356,7 @@ window.addEventListener('DOMContentLoaded', () => {
       setTimeout(() => { S.busy = false; startWeighing(); }, 1200);
     } else {
       completeStage(3);
-      say('Hourra ! Tout est bien pesé dans le bol ! À nous le grand mélange magique !', true);
+      say('Hourra ! Tout est bien pesé dans le bol ! À nous le grand mélange magique !', true, 'p2-weigh-done');
       setTimeout(() => { S.busy = false; goMix(); }, 1350);
     }
   }
@@ -367,12 +371,12 @@ window.addEventListener('DOMContentLoaded', () => {
       setText(title, `Charlie veut une grande tablette au chocolat. Recette : ${recipeText()}.`,
         'Prépare exactement cette recette avec la balance.', '');
       setBtns('Menu', null, 'C’est noté !');
-      say('Charlie compte sur toi ! Lis bien la recette.');
+      say('Charlie compte sur toi ! Lis bien la recette.', false, 'p2-recipe-start');
     } else if (n === 2) {
       setText(title, 'Touche une portion sur le garde-manger (à gauche) pour la prendre, puis touche la table pour la poser.',
         statusText(), '');
       setBtns('Menu', null, null);
-      say('Les grandes et les petites portions sont sur les étagères !');
+      say('Les grandes et les petites portions sont sur les étagères !', false, 'p2-shelves');
     } else if (n === 3) {
       S.ing = 0;
       startWeighing();
@@ -385,7 +389,7 @@ window.addEventListener('DOMContentLoaded', () => {
     setText('Étape 4/5 · Le mélange', `Le bol contient ${recipeText()}.`,
       'Appuie sur « Mélanger » pour bien mélanger !', '');
     setBtns(null, null, 'Mélanger !');
-    say('Ton bol est prêt. Mélange !');
+    say('Ton bol est prêt. Mélange !', false, 'p2-mix-ready');
   }
 
   // Animation de mélange : le bol tourne, des étincelles montent, puis le calcul commence
@@ -396,7 +400,7 @@ window.addEventListener('DOMContentLoaded', () => {
     bowlG.setAttribute('animation__mix', 'property:rotation;from:0 0 0;to:0 360 0;dur:900;loop:3;easing:easeInOutQuad');
     sparkles();
     W.Snd.fx('ok');
-    say('Tourne, tourne le bol !');
+    say('Tourne, tourne le bol !', false, 'p2-mix-spin');
     setTimeout(() => { bowlG.removeAttribute('animation__mix'); S.busy = false; askQuiz('total'); }, 3000);
   }
 
@@ -408,12 +412,12 @@ window.addEventListener('DOMContentLoaded', () => {
       const expr = L.RECIPE.map((r) => L.fmt(r.g)).join(' + ');
       setText('Étape 4/5 · Le poids total', `Calcule : ${expr} = ?`,
         'Choisis la bonne réponse.', '');
-      say(`Devine malin ! Combien font ${expr} ? Choisis la réponse qui brille !`, true);
+      say(`Devine malin ! Combien font ${expr} ? Choisis la réponse qui brille !`, true, 'p2-quiz-expr');
     } else {
       const totalStr = L.fmt(L.recipeTotal());
       setText('Étape 4/5 · En kilogrammes', `Le mélange pèse ${totalStr}.`,
         'Combien de kilogrammes cela fait-il ?', '');
-      say(`Trop fort ! Le bol pèse ${totalStr}. À ton avis, ça fait combien de kilogrammes ?`, true);
+      say(`Trop fort ! Le bol pèse ${totalStr}. À ton avis, ça fait combien de kilogrammes ?`, true, 'p2-quiz-kg');
     }
     setQuizLayout(true);
     setBtns(arr.map.A, arr.map.B, arr.map.C);
@@ -435,7 +439,7 @@ window.addEventListener('DOMContentLoaded', () => {
           askQuiz('kg');
         } else {
           completeStage(4);
-          say('Bien joué pour le calcul en kilogrammes ! Vérifions maintenant la commande de Charlie.', true);
+          say('Bien joué pour le calcul en kilogrammes ! Vérifions maintenant la commande de Charlie.', true, 'p2-quiz-ok');
           setTimeout(() => {
             S.busy = false;
             goValidate();
@@ -461,7 +465,7 @@ window.addEventListener('DOMContentLoaded', () => {
       S.ing = L.RECIPE.findIndex((r) => r.id === bad.id);
       S.done[3] = false; refreshStars();
       S.stage = 3;
-      say(`Il faut corriger : ${bad.name} ${bad.msg}.`);
+      say(`Il faut corriger : ${bad.name} ${bad.msg}.`, false, 'p2-check-bad');
       startWeighing();
       return;
     }
@@ -473,7 +477,7 @@ window.addEventListener('DOMContentLoaded', () => {
     setBtns(null, null, 'Voir mon badge');
     W.Snd.fx('ok');
     sc.emit('answered', { ok: true });
-    say('Youpi ! Charlie va adorer ton chocolat ! Viens vite chercher ton badge !', true);
+    say('Youpi ! Charlie va adorer ton chocolat ! Viens vite chercher ton badge !', true, 'p2-finish');
   }
 
   // Badge final (écran de bilan)
@@ -494,11 +498,11 @@ window.addEventListener('DOMContentLoaded', () => {
     switch (S.stage) {
       case 1:
         if (k === 'A') return W.menu();
-        if (k === 'C') { completeStage(1); say('Étape 1 validée ! Tourne-toi vers le garde-manger à gauche pour chercher les ingrédients.', true); return goStage(2); }
+        if (k === 'C') { completeStage(1); say('Étape 1 validée ! Tourne-toi vers le garde-manger à gauche pour chercher les ingrédients.', true, 'p2-s1-ok'); return goStage(2); }
         return;
       case 2:
         if (k === 'A') return W.menu();
-        if (k === 'C') { completeStage(2); say('Étape 2 validée ! Reviens au centre pour peser chaque ingrédient sur la balance.', true); return goStage(3); }
+        if (k === 'C') { completeStage(2); say('Étape 2 validée ! Reviens au centre pour peser chaque ingrédient sur la balance.', true, 'p2-s2-ok'); return goStage(3); }
         return;
       case 3:
         if (k === 'A') emptyCurrent();
@@ -521,7 +525,7 @@ window.addEventListener('DOMContentLoaded', () => {
     el.setAttribute('animation__back', 'property:position;to:-4.65 1.15 -1.25;dur:450;easing:easeInOutQuad');
     el.setAttribute('animation__shrink', 'property:scale;to:0.05 0.05 0.05;dur:450');
     setTimeout(() => { if (el.parentNode) el.parentNode.removeChild(el); }, 500);
-    say('Pas de souci : la portion retourne sur l’étagère.');
+    say('Pas de souci : la portion retourne sur l’étagère.', false, 'p2-return');
   }
 
   // ---------- Entrée et sortie de la phase 2 ----------
