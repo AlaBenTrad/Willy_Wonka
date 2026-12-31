@@ -35,13 +35,15 @@ AFRAME.registerComponent('weight', {
     else front.setAttribute('width', r * 9);
     front.setAttribute('position', `0 0 ${r + 0.004}`);
     el.appendChild(front);
-    if (ing) {
-      // Zone de saisie élargie et invisible : plus facile à attraper, surtout en VR
-      const hd = document.createElement('a-cylinder');
-      hd.setAttribute('radius', r + 0.05); hd.setAttribute('height', h + 0.08);
-      hd.setAttribute('material', 'opacity:0;transparent:true;depthWrite:false');
-      el.appendChild(hd);
-    }
+    // Zone de saisie élargie et invisible (Phase 1 & Phase 2) : beaucoup plus facile à attraper en VR
+    const padR = ing ? 0.14 : 0.11;
+    const padH = ing ? 0.16 : 0.12;
+    const hd = document.createElement('a-cylinder');
+    hd.setAttribute('radius', r + padR);
+    hd.setAttribute('height', h + padH);
+    hd.setAttribute('material', 'opacity:0;transparent:true;depthWrite:false');
+    hd.classList.add('vr-hitbox');
+    el.appendChild(hd);
   }
 });
 
@@ -141,10 +143,20 @@ AFRAME.registerSystem('lab', {
     return el;
   },
   grabVR(hand, el) {
-    const target = el.closest('.grabbable');
+    let target = el;
+    while (target && !(target.classList && target.classList.contains('grabbable'))) {
+      target = target.parentElement;
+    }
+    if (!target && el && el.closest) target = el.closest('.grabbable');
     if (!target) return null;
     const w = this.pick(target);
-    hand.object3D.attach(w.object3D); return w;
+    if (!w) return null;
+    this.held = w;
+    if (hand && hand.object3D) {
+      hand.object3D.attach(w.object3D);
+      w.object3D.position.set(0, -0.04, -0.22);
+    }
+    return w;
   },
   drop(el) {
     this.el.object3D.attach(el.object3D);

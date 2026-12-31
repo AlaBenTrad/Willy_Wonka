@@ -480,7 +480,7 @@ window.addEventListener('DOMContentLoaded', () => {
           if (el && isActuallyVisible(el.object3D)) { btn = el; break; }
         }
 
-        // Check grabbable weights if not pointing directly at a button
+        // Check grabbable weights if not pointing directly at a button (ray hit + forgiving proximity)
         if (!btn) {
           const grabObjs = [...sc.querySelectorAll('.grabbable')]
             .filter((x) => isActuallyVisible(x.object3D))
@@ -490,6 +490,9 @@ window.addEventListener('DOMContentLoaded', () => {
             let el = h.object && h.object.el;
             while (el && !(el.classList && el.classList.contains('grabbable'))) el = el.parentElement;
             if (el && isActuallyVisible(el.object3D)) { grab = el; break; }
+          }
+          if (!grab) {
+            grab = findNearestGrabbableToRay(ray, 0.36);
           }
         }
 
