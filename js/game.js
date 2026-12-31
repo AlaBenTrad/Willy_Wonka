@@ -557,7 +557,10 @@ window.addEventListener('DOMContentLoaded', () => {
     }
 
     function vrGrabStart(hand) {
-      if (!sys || vrHeldEl) return false;
+      if (!sys) return false;
+      if (vrHeldEl || (sys.held && sys.held.isConnected)) {
+        return vrGrabRelease(hand);
+      }
       // 1. Check direct button touch first, then laser button hit
       const touchBtn = findTouchedButton(hand, 0.24);
       if (touchBtn) {

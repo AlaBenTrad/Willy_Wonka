@@ -99,6 +99,13 @@ AFRAME.registerSystem('lab', {
         e.stopImmediatePropagation();
         return;
       }
+      if (this.held && this.held.isConnected) {
+        const h = this.held; this.held = null;
+        this.drop(h);
+        look(true);
+        e.stopImmediatePropagation();
+        return;
+      }
       this.rc.setFromCamera(ndc(e), sc.camera);
       const objs = [...sc.querySelectorAll('.grabbable')].map((x) => x.object3D);
       const hit = this.rc.intersectObjects(objs, true)[0];
@@ -106,7 +113,7 @@ AFRAME.registerSystem('lab', {
       let o = hit.object; while (o && !(o.el && o.el.classList && o.el.classList.contains('grabbable'))) o = o.parent;
       if (!o || !o.el) return;
       this.held = this.pick(o.el);
-      look(false); this.drag(e);
+      look(false);
     });
     window.addEventListener('pointermove', (e) => this.held && this.drag(e));
     window.addEventListener('pointerup', () => {
@@ -124,32 +131,49 @@ AFRAME.registerSystem('lab', {
       this.held.object3D.position.copy(p);
     }
   },
-  // Crée une copie attachée à la tête (#cam) ; l'original reste toujours à sa place
-  createHeadCopy(el) {
-    const wd = (el.components && el.components.weight && el.components.weight.data) || el.getAttribute('weight') || {};
-    const copy = document.createElement('a-entity');
-    copy.setAttribute('weight', {
-      mass: Number(wd.mass) || 100,
-      ing: wd.ing || '',
-      spawner: false,
-      locked: false
-    });
-    copy.dataset.pan = '';
-    copy.dataset.headCopy = '1';
-    this.el.appendChild(copy);
-
+  // Attache l'élément à la tête (#cam) pour le déplacer (sans créer de doublons en chaîne)
+  attachToHead(el) {
     const cam = this.el.querySelector('#cam');
     const host = (cam && cam.object3D) || this.el.camera;
-    if (host) {
-      host.add(copy.object3D);
-      copy.object3D.position.set(0, -0.14, -0.78);
-      copy.object3D.rotation.set(0, 0, 0);
+    if (host && el && el.object3D) {
+      host.add(el.object3D);
+      el.object3D.position.set(0, -0.14, -0.78);
+      el.object3D.rotation.set(0, 0, 0);
     }
-    return copy;
+    el.dataset.pan = '';
+    el.dataset.headCopy = '1';
+    return el;
   },
-  // Prend un poids : garde l'original en place et attache une copie à la tête (Phase 1 & 2)
+  // Prend un poids/ingrédient : si c'est un spawner, crée UNE seule copie (sauf si un objet est déjà tenu) ;
+  // sinon déplace l'élément lui-même jusqu'à la balance, au bol ou à la table.
   pick(el) {
-    return this.createHeadCopy(el);
+    if (!el) return null;
+    if (this.held && this.held.isConnected) {
+      this.attachToHead(this.held);
+      return this.held;
+    }
+    const wd = (el.components && el.components.weight && el.components.weight.data) || el.getAttribute('weight') || {};
+    let target = el;
+    if (wd.spawner) {
+      const copy = document.createElement('a-entity');
+      copy.setAttribute('weight', {
+        mass: Number(wd.mass) || 100,
+        ing: wd.ing || '',
+        spawner: false,
+        locked: false
+      });
+      copy.dataset.pan = '';
+      this.el.appendChild(copy);
+      target = copy;
+    } else {
+      const side = el.dataset.pan;
+      el.dataset.pan = '';
+      this.el.object3D.attach(el.object3D);
+      el.object3D.rotation.set(0, 0, 0);
+      if (side) { this.layout(side); this.update(); }
+    }
+    this.held = target;
+    return this.attachToHead(target);
   },
   grabVR(hand, el) {
     let target = el;
@@ -158,12 +182,11 @@ AFRAME.registerSystem('lab', {
     }
     if (!target && el && el.closest) target = el.closest('.grabbable');
     if (!target) return null;
-    const copy = this.createHeadCopy(target);
-    this.held = copy;
-    return copy;
+    return this.pick(target);
   },
   drop(el) {
     if (!el || !el.object3D) return;
+    if (this.held === el) this.held = null;
     const worldPos = new THREE.Vector3();
     el.object3D.getWorldPosition(worldPos);
     this.el.object3D.attach(el.object3D);
