@@ -579,11 +579,7 @@ window.addEventListener('DOMContentLoaded', () => {
       vrHeldEl = picked;
       vrHeldHand = hand;
       sys.held = picked;
-      if (hand && hand.object3D) {
-        hand.object3D.attach(picked.object3D);
-        picked.object3D.position.set(0, -0.02, -0.08);
-        picked.object3D.rotation.set(0, 0, 0);
-      }
+      // Copy remains attached to #cam (head) created by sys.pick(target)
       setTouchVisual(picked, true);
       pulseVrHaptics(hand, 0.45, 45);
       return true;

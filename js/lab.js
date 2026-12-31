@@ -92,8 +92,7 @@ AFRAME.registerSystem('lab', {
     canvas.addEventListener('pointerdown', (e) => {
       if (sc.is('vr-mode')) return;
       if (this.tapToPlace && this.held) {
-        // Phase 2 : une seconde touche pose la portion à l'endroit touché
-        this.drag(e);
+        // Phase 2 : une seconde touche pose la portion à l'endroit visé/tenu
         const h = this.held; this.held = null;
         this.drop(h);
         look(true);
@@ -116,6 +115,7 @@ AFRAME.registerSystem('lab', {
     });
   },
   drag(e) {
+    if (this.held && this.held.dataset && this.held.dataset.headCopy === '1') return;
     this.rc.setFromCamera(this.ndc(e), this.el.camera);
     const p = new THREE.Vector3();
     if (this.rc.ray.intersectPlane(this.plane, p)) {
@@ -124,23 +124,32 @@ AFRAME.registerSystem('lab', {
       this.held.object3D.position.copy(p);
     }
   },
-  // Prend un poids (une étagère en crée une copie ; la copie garde l'ingrédient)
-  pick(el) {
-    const wd = el.getAttribute('weight');
-    if (wd.spawner) {
-      const n = document.createElement('a-entity');
-      n.setAttribute('weight', { mass: wd.mass, ing: wd.ing });
-      n.setAttribute('position', el.object3D.position);
-      n.dataset.pan = '';
-      this.el.appendChild(n);
-      return n;
+  // Crée une copie attachée à la tête (#cam) ; l'original reste toujours à sa place
+  createHeadCopy(el) {
+    const wd = (el.components && el.components.weight && el.components.weight.data) || el.getAttribute('weight') || {};
+    const copy = document.createElement('a-entity');
+    copy.setAttribute('weight', {
+      mass: Number(wd.mass) || 100,
+      ing: wd.ing || '',
+      spawner: false,
+      locked: false
+    });
+    copy.dataset.pan = '';
+    copy.dataset.headCopy = '1';
+    this.el.appendChild(copy);
+
+    const cam = this.el.querySelector('#cam');
+    const host = (cam && cam.object3D) || this.el.camera;
+    if (host) {
+      host.add(copy.object3D);
+      copy.object3D.position.set(0, -0.14, -0.78);
+      copy.object3D.rotation.set(0, 0, 0);
     }
-    const side = el.dataset.pan;
-    el.dataset.pan = '';
-    this.el.object3D.attach(el.object3D);
-    el.object3D.rotation.set(0, 0, 0);
-    if (side) { this.layout(side); this.update(); }
-    return el;
+    return copy;
+  },
+  // Prend un poids : garde l'original en place et attache une copie à la tête (Phase 1 & 2)
+  pick(el) {
+    return this.createHeadCopy(el);
   },
   grabVR(hand, el) {
     let target = el;
@@ -149,22 +158,25 @@ AFRAME.registerSystem('lab', {
     }
     if (!target && el && el.closest) target = el.closest('.grabbable');
     if (!target) return null;
-    const w = this.pick(target);
-    if (!w) return null;
-    this.held = w;
-    if (hand && hand.object3D) {
-      hand.object3D.attach(w.object3D);
-      w.object3D.position.set(0, -0.04, -0.22);
-    }
-    return w;
+    const copy = this.createHeadCopy(target);
+    this.held = copy;
+    return copy;
   },
   drop(el) {
+    if (!el || !el.object3D) return;
+    const worldPos = new THREE.Vector3();
+    el.object3D.getWorldPosition(worldPos);
     this.el.object3D.attach(el.object3D);
+    el.object3D.position.copy(worldPos);
+    delete el.dataset.headCopy;
+
     const p = el.object3D.position, wp = new THREE.Vector3();
     // 1. Plateaux de la balance (prioritaires : une portion posée près d'un plateau n'est pas versée)
     let side = '';
     ['left', 'right'].forEach((s) => {
-      this.el.querySelector('#pan-' + s).object3D.getWorldPosition(wp);
+      const pan = this.el.querySelector('#pan-' + s);
+      if (!pan) return;
+      pan.object3D.getWorldPosition(wp);
       if (Math.hypot(wp.x - p.x, wp.z - p.z) < C.SNAP_RADIUS) side = s;
     });
     if (side) {
@@ -177,13 +189,14 @@ AFRAME.registerSystem('lab', {
       if (zone && zone.accept(el)) { this.update(); return; }
       if (Math.abs(p.x) < 1.45 && p.z < -0.85 && p.z > -2.15) {
         // 3. Table de travail : le poids reste posé
-        p.y = 1 + el.h / 2; el.object3D.rotation.set(0, 0, 0);
+        p.y = 1 + (el.h || 0.07) / 2;
+        el.object3D.rotation.set(0, 0, 0);
       } else if (this.onLost) {
         // 4. Lâché ailleurs (phase 2) : la portion retourne sur son étagère
         this.onLost(el);
-      } else {
+      } else if (el.parentNode) {
         // 4 bis. Phase 1 : la portion tombe et disparaît
-        if (el && el.parentNode) el.parentNode.removeChild(el);
+        el.parentNode.removeChild(el);
       }
     }
     this.update();
